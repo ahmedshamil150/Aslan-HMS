@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Alsalan Hospital</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,Helvetica,sans-serif;background:#f4f4f4;color:#111;font-size:14px}
+button{font-family:inherit;cursor:pointer;border:1px solid #999;background:#e9e9e9;border-radius:3px;padding:6px 10px}
+button:hover{background:#ddd}
+input,select{font-family:inherit;background:#fff;border:1px solid #999;padding:6px 8px;border-radius:3px;width:100%;font-size:14px}
+
+/* LOGIN */
+#loginView{display:flex;align-items:center;justify-content:center;min-height:100vh}
+.login-box{background:#fff;border:1px solid #bbb;padding:24px;width:320px}
+.login-box h1{font-size:18px;margin-bottom:4px;text-align:center}
+.login-box .sub{color:#666;font-size:12px;text-align:center;margin-bottom:16px}
+.field{margin-bottom:10px}
+.field label{display:block;font-size:12px;color:#444;margin-bottom:4px}
+.btn-main{background:#06c;color:#fff;border:1px solid #05a;padding:8px;width:100%;font-weight:bold}
+.btn-main:hover{background:#05a}
+.hint{margin-top:12px;background:#f0f0f0;border:1px solid #ccc;padding:8px;font-size:12px;color:#444;line-height:1.6}
+.err{background:#ffe0e0;border:1px solid #d00;color:#900;padding:7px;font-size:13px;margin-bottom:10px;display:none}
+
+/* LAYOUT */
+#appView{display:none}
+.topbar{background:#fff;border-bottom:1px solid #bbb;padding:10px 16px;display:flex;justify-content:space-between;align-items:center}
+.topbar h1{font-size:16px}
+.userbox{display:flex;gap:8px;align-items:center;font-size:13px;color:#444}
+.userbox .role{background:#eef;color:#336;border:1px solid #ccd;padding:2px 7px;font-size:11px;border-radius:10px}
+.logout{background:#fee;border-color:#d88;color:#900}
+
+.wrap{display:flex;min-height:calc(100vh - 43px)}
+.content{flex:1;padding:16px;min-width:0}
+
+/* RIGHT SIDE TABS */
+.tabs{width:170px;background:#fff;border-left:1px solid #bbb;padding:12px 0;order:2}
+.tabs button{display:block;width:100%;background:transparent;border:none;border-radius:0;
+  text-align:left;padding:11px 16px;font-size:14px;border-bottom:1px solid #eee}
+.tabs button:hover{background:#f0f0f0}
+.tabs button.active{background:#06c;color:#fff;font-weight:bold}
+
+/* CONTENT */
+.page-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px}
+.page-head h2{font-size:18px}
+.page-head p{color:#666;font-size:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.stat{background:#fff;border:1px solid #ccc;padding:12px}
+.stat .lbl{font-size:11px;color:#666;text-transform:uppercase}
+.stat .num{font-size:24px;font-weight:bold;margin-top:4px}
+.panel{background:#fff;border:1px solid #ccc;padding:14px;margin-top:14px}
+.panel h3{font-size:13px;color:#555;margin-bottom:10px;text-transform:uppercase}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;background:#eee;padding:7px 8px;border:1px solid #ddd;font-size:12px}
+td{padding:7px 8px;border:1px solid #ddd;vertical-align:middle}
+tr:hover td{background:#f7faff}
+.tag{font-size:11px;padding:2px 7px;border:1px solid #aaa;border-radius:10px;background:#f5f5f5}
+.tag.ok{background:#dfd;background:#e4f7e4;border-color:#7c7}
+.tag.warn{background:#fff4d6;border-color:#db6}
+.tag.bad{background:#fde0e0;border-color:#d88}
+.row-actions{display:flex;gap:5px}
+.muted{color:#777;font-size:12px}
+.empty{text-align:center;color:#777;padding:24px}
+.search{width:200px}
+.small{font-size:12px;padding:4px 8px}
+.danger{background:#fee;border-color:#d88;color:#900}
+.info{background:#eef;border-color:#aac;color:#06c}
+
+/* MODAL */
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:50}
+.overlay.open{display:flex}
+.modal{background:#fff;border:1px solid #888;padding:18px;width:480px;max-width:95%;max-height:90vh;overflow:auto}
+.modal h3{margin-bottom:14px;font-size:16px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.form-grid .full{grid-column:1/-1}
+.modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.toast{position:fixed;bottom:16px;right:16px;background:#333;color:#fff;padding:10px 14px;font-size:13px;z-index:99;display:none}
+@media(max-width:700px){.wrap{flex-direction:column}.tabs{width:100%;order:0;border-left:none;border-bottom:1px solid #bbb;display:flex;overflow-x:auto}
+ .tabs button{width:auto;white-space:nowrap;border-bottom:none}}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="loginView">
+  <div class="login-box">
+    <h1>Alsalan Hospital</h1>
+    <div class="sub">Hospital Management System - Local Demo</div>
+    <div class="err" id="loginErr"></div>
+    <div class="field"><label>Username</label><input id="username" value="admin" autocomplete="username"/></div>
+    <div class="field"><label>Password</label><input id="password" type="password" value="admin123" autocomplete="current-password"/></div>
+    <button class="btn-main" onclick="login()">Sign In</button>
+    <div class="hint"><b>Demo accounts</b><br/>admin / admin123<br/>reception / reception123</div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="appView">
+  <div class="topbar">
+    <h1>Alsalan Hospital</h1>
+    <div class="userbox">
+      <span id="userName"></span><span class="role" id="userRole"></span>
+      <button class="logout" onclick="logout()">Logout</button>
+    </div>
+  </div>
+  <div class="wrap">
+    <div class="content" id="page"></div>
+    <div class="tabs" id="nav">
+      <button data-page="dashboard" class="active">Dashboard</button>
+      <button data-page="patients">Patients</button>
+      <button data-page="doctors">Doctors</button>
+      <button data-page="appointments">Appointments</button>
+      <button data-page="billing">Billing</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL -->
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <h3 id="modalTitle"></h3>
+    <div id="modalBody"></div>
+    <div class="modal-actions">
+      <button onclick="closeModal()">Cancel</button>
+      <button class="btn-main" style="width:auto;padding:6px 16px" id="modalSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let TOKEN = localStorage.getItem("token") || "";
+let USER = JSON.parse(localStorage.getItem("user") || "null");
+let PAGE = "dashboard";
+let CACHE = {};
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+async function api(path, method = "GET", body) {
+  const res = await fetch("/api" + path, {
+    method,
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + TOKEN },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { logout(); throw new Error(data.error || "Unauthorized"); }
+  if (!res.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg; t.style.display = "block";
+  clearTimeout(t._x); t._x = setTimeout(() => t.style.display = "none", 2500);
+}
+
+// ---------- auth ----------
+async function login() {
+  try {
+    const data = await api("/login", "POST", {
+      username: $("#username").value.trim(),
+      password: $("#password").value,
+    });
+    TOKEN = data.token; USER = data.user;
+    localStorage.setItem("token", TOKEN); localStorage.setItem("user", JSON.stringify(USER));
+    startApp();
+  } catch (e) {
+    $("#loginErr").textContent = e.message; $("#loginErr").style.display = "block";
+  }
+}
+function logout() {
+  TOKEN = ""; USER = null;
+  localStorage.removeItem("token"); localStorage.removeItem("user");
+  $("#appView").style.display = "none"; $("#loginView").style.display = "flex";
+}
+function startApp() {
+  $("#loginView").style.display = "none"; $("#appView").style.display = "block";
+  $("#userName").textContent = USER.username; $("#userRole").textContent = USER.role;
+  go(PAGE);
+}
+$("#password").addEventListener("keydown", e => e.key === "Enter" && login());
+
+// ---------- router ----------
+$("#nav").addEventListener("click", e => {
+  const b = e.target.closest("button[data-page]");
+  if (b) go(b.dataset.page);
+});
+function go(page) {
+  PAGE = page;
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("active", b.dataset.page === page));
+  render();
+}
+
+// ---------- render ----------
+async function render() {
+  const el = $("#page");
+  el.innerHTML = `<div class="empty">Loading...</div>`;
+  try {
+    if (PAGE === "dashboard") el.innerHTML = viewDashboard(await api("/dashboard"));
+    else if (PAGE === "patients") { CACHE.patients = await api("/patients"); el.innerHTML = viewPatients(); }
+    else if (PAGE === "doctors") { CACHE.doctors = await api("/doctors"); el.innerHTML = viewDoctors(); }
+    else if (PAGE === "appointments") {
+      const [a, p, d] = await Promise.all([api("/appointments"), api("/patients"), api("/doctors")]);
+      CACHE.appointments = a; CACHE.patients = p; CACHE.doctors = d;
+      el.innerHTML = viewAppointments();
+    }
+    else if (PAGE === "billing") {
+      const [b, p, a] = await Promise.all([api("/bills"), api("/patients"), api("/appointments")]);
+      CACHE.bills = b; CACHE.patients = p; CACHE.appointments = a;
+      el.innerHTML = viewBills();
+    }
+  } catch (e) { el.innerHTML = `<div class="empty">Error: ${esc(e.message)}</div>`; }
+}
+
+// ---------- views ----------
+function viewDashboard(d) {
+  const rows = d.recent.map(r => `<tr>
+    <td>${esc(r.patient_name)}</td><td>${esc(r.doctor_name)}</td>
+    <td>${esc(r.date)} · ${esc(r.time)}</td>
+    <td><span class="tag ${r.status==="Completed"?"ok":r.status==="Cancelled"?"bad":""}">${esc(r.status)}</span></td></tr>`).join("");
+  return `
+  <div class="page-head"><div><h2>Dashboard</h2><p>Welcome, ${esc(USER.username)}</p></div>
+    <button class="btn-main" style="width:auto;padding:7px 14px" onclick="openAppointment()">+ New Appointment</button></div>
+  <div class="stats">
+    <div class="stat"><div class="lbl">Patients</div><div class="num">${d.patients}</div></div>
+    <div class="stat"><div class="lbl">Doctors</div><div class="num">${d.doctors}</div></div>
+    <div class="stat"><div class="lbl">Today's Appointments</div><div class="num">${d.todayAppointments}</div></div>
+    <div class="stat"><div class="lbl">Pending / Total</div><div class="num">${d.pending} / ${d.appointments}</div></div>
+    <div class="stat"><div class="lbl">Revenue (Paid)</div><div class="num">Rs ${d.revenue}</div></div>
+    <div class="stat"><div class="lbl">Outstanding</div><div class="num">Rs ${d.unpaid}</div></div>
+  </div>
+  <div class="panel"><h3>Recent Appointments</h3>
+    <table><thead><tr><th>Patient</th><th>Doctor</th><th>When</th><th>Status</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="4" class="empty">No appointments yet</td></tr>`}</tbody></table>
+  </div>`;
+}
+
+function viewPatients() {
+  const rows = CACHE.patients.map(p => `<tr>
+    <td><b>${esc(p.name)}</b></td><td>${p.age}</td><td>${esc(p.gender)}</td>
+    <td>${esc(p.blood_group || "-")}</td><td>${esc(p.phone || "-")}</td><td>${esc(p.address || "-")}</td>
+    <td class="row-actions">
+      <button class="small info" onclick="openPatient(${p.id})">Edit</button>
+      <button class="small danger" onclick="del('patients',${p.id})">Delete</button>
+    </td></tr>`).join("");
+  return `
+  <div class="page-head"><div><h2>Patients</h2><p>${CACHE.patients.length} registered</p></div>
+    <div style="display:flex;gap:8px">
+      <input class="search" placeholder="Search..." oninput="filterTable(this,'patientTable')"/>
+      <button class="btn-main" style="width:auto;padding:7px 14px" onclick="openPatient()">+ Add Patient</button></div></div>
+  <div class="panel" style="padding:0">
+    <table id="patientTable"><thead><tr><th>Name</th><th>Age</th><th>Gender</th><th>Blood</th><th>Phone</th><th>Address</th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="7" class="empty">No patients found</td></tr>`}</tbody></table>
+  </div>`;
+}
+
+function viewDoctors() {
+  const rows = CACHE.doctors.map(d => `<tr>
+    <td><b>${esc(d.name)}</b></td><td>${esc(d.specialty)}</td>
+    <td>${esc(d.phone || "-")}</td><td>${esc(d.schedule || "-")}</td>
+    <td class="row-actions">
+      <button class="small info" onclick="openDoctor(${d.id})">Edit</button>
+      <button class="small danger" onclick="del('doctors',${d.id})">Delete</button>
+    </td></tr>`).join("");
+  return `
+  <div class="page-head"><div><h2>Doctors</h2><p>${CACHE.doctors.length} on staff</p></div>
+    <button class="btn-main" style="width:auto;padding:7px 14px" onclick="openDoctor()">+ Add Doctor</button></div>
+  <div class="panel" style="padding:0">
+    <table><thead><tr><th>Name</th><th>Specialty</th><th>Phone</th><th>Schedule</th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="5" class="empty">No doctors found</td></tr>`}</tbody></table>
+  </div>`;
+}
+
+function viewAppointments() {
+  const rows = CACHE.appointments.map(a => `<tr>
+    <td>#${a.id}</td><td><b>${esc(a.patient_name)}</b></td><td>${esc(a.doctor_name)}<div class="muted">${esc(a.specialty)}</div></td>
+    <td>${esc(a.date)}<div class="muted">${esc(a.time)}</div></td>
+    <td>${esc(a.reason || "-")}</td>
+    <td><span class="tag ${a.status==="Completed"?"ok":a.status==="Cancelled"?"bad":""}">${esc(a.status)}</span></td>
+    <td class="row-actions">
+      <button class="small info" onclick="setStatus(${a.id},'Completed')">Done</button>
+      <button class="small info" onclick="openAppointment(${a.id})">Edit</button>
+      <button class="small danger" onclick="del('appointments',${a.id})">Delete</button>
+    </td></tr>`).join("");
+  return `
+  <div class="page-head"><div><h2>Appointments</h2><p>${CACHE.appointments.length} total</p></div>
+    <button class="btn-main" style="width:auto;padding:7px 14px" onclick="openAppointment()">+ New Appointment</button></div>
+  <div class="panel" style="padding:0">
+    <table><thead><tr><th>ID</th><th>Patient</th><th>Doctor</th><th>Date / Time</th><th>Reason</th><th>Status</th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="7" class="empty">No appointments scheduled</td></tr>`}</tbody></table>
+  </div>`;
+}
+
+function viewBills() {
+  const rows = CACHE.bills.map(b => `<tr>
+    <td>#${b.id}</td><td><b>${esc(b.patient_name)}</b></td>
+    <td>${esc(b.items)}</td>
+    <td><b>Rs ${Number(b.amount).toLocaleString("en-PK")}</b></td>
+    <td><span class="tag ${b.status==="Paid"?"ok":"warn"}">${esc(b.status)}</span></td>
+    <td>${esc(b.created_at)}</td>
+    <td class="row-actions">
+      ${b.status === "Unpaid" ? `<button class="small info" onclick="setBillPaid(${b.id})">Mark Paid</button>` : ""}
+      <button class="small info" onclick="openBill(${b.id})">Edit</button>
+      <button class="small danger" onclick="del('bills',${b.id})">Delete</button>
+    </td></tr>`).join("");
+  const total = CACHE.bills.reduce((s, b) => s + Number(b.amount), 0);
+  return `
+  <div class="page-head"><div><h2>Billing</h2><p>${CACHE.bills.length} bills · Total Rs ${total.toLocaleString("en-PK")}</p></div>
+    <button class="btn-main" style="width:auto;padding:7px 14px" onclick="openBill()">+ New Bill</button></div>
+  <div class="panel" style="padding:0">
+    <table><thead><tr><th>ID</th><th>Patient</th><th>Items</th><th>Amount</th><th>Status</th><th>Date</th><th></th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="7" class="empty">No bills yet</td></tr>`}</tbody></table>
+  </div>`;
+}
+
+function filterTable(input, tableId) {
+  const q = input.value.toLowerCase();
+  document.querySelectorAll(`#${tableId} tbody tr`).forEach(tr => {
+    tr.style.display = tr.textContent.toLowerCase().includes(q) ? "" : "none";
+  });
+}
+
+// ---------- modal forms ----------
+function openModal(title, html, onSave) {
+  $("#modalTitle").textContent = title;
+  $("#modalBody").innerHTML = html;
+  $("#overlay").classList.add("open");
+  $("#modalSave").onclick = async () => {
+    try { await onSave(); closeModal(); toast("Saved"); render(); }
+    catch (e) { toast("Error: " + e.message); }
+  };
+}
+function closeModal() { $("#overlay").classList.remove("open"); }
+$("#overlay").addEventListener("click", e => { if (e.target.id === "overlay") closeModal(); });
+
+const val = id => ($("#" + id) ? $("#" + id).value.trim() : "");
+const opt = (arr, sel) => arr.map(o =>
+  `<option value="${o.id}" ${String(o.id)===String(sel)?"selected":""}>${esc(o.name)}</option>`).join("");
+
+function openPatient(id) {
+  const p = id ? CACHE.patients.find(x => x.id === id) : {};
+  openModal(id ? "Edit Patient" : "Add Patient", `
+    <div class="form-grid">
+      <div class="field full"><label>Full Name *</label><input id="f_name" value="${esc(p.name||"")}"/></div>
+      <div class="field"><label>Age *</label><input id="f_age" type="number" value="${p.age||""}"/></div>
+      <div class="field"><label>Gender *</label><select id="f_gender">
+        ${["Male","Female","Other"].map(g=>`<option ${p.gender===g?"selected":""}>${g}</option>`).join("")}</select></div>
+      <div class="field"><label>Phone</label><input id="f_phone" value="${esc(p.phone||"")}"/></div>
+      <div class="field"><label>Blood Group</label><select id="f_blood">
+        ${["","A+","A-","B+","B-","AB+","AB-","O+","O-"].map(b=>`<option ${p.blood_group===b?"selected":""}>${b||"Select"}</option>`).join("")}</select></div>
+      <div class="field full"><label>Address</label><input id="f_address" value="${esc(p.address||"")}"/></div>
+    </div>`,
+    () => api(id ? `/patients/${id}` : "/patients", id ? "PUT" : "POST", {
+      name: val("f_name"), age: Number(val("f_age")), gender: val("f_gender"),
+      phone: val("f_phone"), blood_group: val("f_blood") === "Select" ? "" : val("f_blood"),
+      address: val("f_address"),
+    }));
+}
+
+function openDoctor(id) {
+  const d = id ? CACHE.doctors.find(x => x.id === id) : {};
+  openModal(id ? "Edit Doctor" : "Add Doctor", `
+    <div class="form-grid">
+      <div class="field full"><label>Doctor Name *</label><input id="f_name" value="${esc(d.name||"")}"/></div>
+      <div class="field"><label>Specialty *</label><input id="f_spec" value="${esc(d.specialty||"")}" placeholder="Cardiology"/></div>
+      <div class="field"><label>Phone</label><input id="f_phone" value="${esc(d.phone||"")}"/></div>
+      <div class="field full"><label>Schedule</label><input id="f_sch" value="${esc(d.schedule||"")}" placeholder="Mon-Fri 10:00-16:00"/></div>
+    </div>`,
+    () => api(id ? `/doctors/${id}` : "/doctors", id ? "PUT" : "POST", {
+      name: val("f_name"), specialty: val("f_spec"), phone: val("f_phone"), schedule: val("f_sch"),
+    }));
+}
+
+function openAppointment(id) {
+  const a = id ? CACHE.appointments.find(x => x.id === id) : {};
+  if (!CACHE.patients || !CACHE.doctors) return;
+  openModal(id ? "Edit Appointment" : "New Appointment", `
+    <div class="form-grid">
+      <div class="field full"><label>Patient *</label><select id="f_pid">${opt(CACHE.patients, a.patient_id)}</select></div>
+      <div class="field full"><label>Doctor *</label><select id="f_did">${opt(CACHE.doctors, a.doctor_id)}</select></div>
+      <div class="field"><label>Date *</label><input id="f_date" type="date" value="${a.date||new Date().toISOString().slice(0,10)}"/></div>
+      <div class="field"><label>Time *</label><input id="f_time" type="time" value="${a.time||"10:00"}"/></div>
+      <div class="field full"><label>Reason</label><input id="f_reason" value="${esc(a.reason||"")}"/></div>
+      <div class="field full"><label>Status</label><select id="f_status">
+        ${["Scheduled","Completed","Cancelled"].map(s=>`<option ${a.status===s?"selected":""}>${s}</option>`).join("")}</select></div>
+    </div>`,
+    () => api(id ? `/appointments/${id}` : "/appointments", id ? "PUT" : "POST", {
+      patient_id: Number(val("f_pid")), doctor_id: Number(val("f_did")),
+      date: val("f_date"), time: val("f_time"), reason: val("f_reason"), status: val("f_status"),
+    }));
+}
+
+function openBill(id) {
+  const b = id ? CACHE.bills.find(x => x.id === id) : {};
+  openModal(id ? "Edit Bill" : "New Bill", `
+    <div class="form-grid">
+      <div class="field full"><label>Patient *</label><select id="f_pid">${opt(CACHE.patients, b.patient_id)}</select></div>
+      <div class="field full"><label>Items *</label><input id="f_items" value="${esc(b.items||"")}" placeholder="Consultation, Lab test, Medicine"/></div>
+      <div class="field"><label>Amount (PKR) *</label><input id="f_amt" type="number" value="${b.amount||""}"/></div>
+      <div class="field"><label>Status</label><select id="f_st">
+        ${["Unpaid","Paid"].map(s=>`<option ${b.status===s?"selected":""}>${s}</option>`).join("")}</select></div>
+      <div class="field full"><label>Linked Appointment (optional)</label><select id="f_aid">
+        <option value="">- none -</option>
+        ${(CACHE.appointments||[]).map(a=>`<option value="${a.id}" ${b.appointment_id==a.id?"selected":""}>#${a.id} · ${esc(a.patient_name)} · ${esc(a.date)}</option>`).join("")}
+      </select></div>
+    </div>`,
+    () => api(id ? `/bills/${id}` : "/bills", id ? "PUT" : "POST", {
+      patient_id: Number(val("f_pid")), items: val("f_items"),
+      amount: Number(val("f_amt")), status: val("f_st"),
+      appointment_id: val("f_aid") ? Number(val("f_aid")) : null,
+    }));
+}
+
+// ---------- actions ----------
+async function del(table, id) {
+  if (!confirm(`Delete #${id}? This cannot be undone.`)) return;
+  try { await api(`/${table}/${id}`, "DELETE"); toast("Deleted"); render(); }
+  catch (e) { toast("Error: " + e.message); }
+}
+async function setStatus(id, status) {
+  try { await api(`/appointments/${id}`, "PUT", { status }); toast("Marked " + status); render(); }
+  catch (e) { toast("Error: " + e.message); }
+}
+async function setBillPaid(id) {
+  try { await api(`/bills/${id}`, "PUT", { status: "Paid" }); toast("Marked Paid"); render(); }
+  catch (e) { toast("Error: " + e.message); }
+}
+
+// ---------- boot ----------
+(async function init() {
+  if (TOKEN) {
+    try { USER = (await api("/me")).user; localStorage.setItem("user", JSON.stringify(USER)); startApp(); return; }
+    catch (_) { TOKEN = ""; }
+  }
+  $("#loginView").style.display = "flex";
+})();
+</script>
+</body>
+</html>

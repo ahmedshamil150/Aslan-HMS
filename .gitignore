@@ -1,0 +1,4 @@
+hospital.db
+hospital.db-wal
+hospital.db-shm
+node_modules/
