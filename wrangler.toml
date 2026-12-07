@@ -1,0 +1,36 @@
+# Cloudflare Worker for the hospital management system.
+# Only this Worker, its Durable Object class and its assets are managed here.
+name = "asalan-hms"
+main = "worker.js"
+compatibility_date = "2026-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Static front end (public/index.html, public/app.js, styles).
+[assets]
+directory = "./public"
+not_found_handling = "single-page-application"
+
+# The whole database lives in one Durable Object using its SQLite storage.
+[[durable_objects.bindings]]
+name = "HMS_DB"
+class_name = "HMSDatabase"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["HMSDatabase"]
+
+# Nightly database snapshots (last 14 days).
+[[kv_namespaces]]
+binding = "HMS_BACKUPS"
+id = "98cad4882af44d29bf2971414bbe484e"
+
+[triggers]
+crons = ["30 20 * * *"]
+
+[observability]
+enabled = true
+
+[vars]
+HMS_ENV = "production"
+HMS_TZ = "Asia/Karachi"
+# HMS_VERIFY_SALT is stored as a Wrangler secret (never committed), set by deploy.ps1.

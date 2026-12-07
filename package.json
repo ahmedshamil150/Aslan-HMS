@@ -1,0 +1,15 @@
+{
+  "name": "asalan-hms",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Asalan Medical Center hospital management system (Node + SQLite, deployable to Cloudflare Workers)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "latest"
+  }
+}

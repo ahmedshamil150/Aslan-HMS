@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Receipt verification - Asalan Medical Complex</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{--navy:#232c86;--red:#e0232a}
+  body{font-family:Arial,Helvetica,sans-serif;background:#eef0f7;color:#151515;font-size:14px;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 12px}
+  .card{background:#fff;width:460px;max-width:100%;border:1px solid #c9cee6;border-top:4px solid var(--red);box-shadow:0 14px 40px rgba(24,32,84,.14);padding:22px 24px 18px;text-align:center}
+  .logo{width:230px;max-width:90%;display:block;margin:0 auto 14px}
+  h1{font-size:15px;color:var(--navy);text-transform:uppercase;letter-spacing:.7px;margin-bottom:4px}
+  .sub{font-size:11px;color:#777;margin-bottom:18px}
+  .status{font-size:12px;color:#777;padding:14px 0}
+  .badge{display:inline-flex;align-items:center;gap:8px;font-weight:bold;font-size:13px;padding:7px 14px;border-radius:24px;margin-bottom:16px}
+  .badge.ok{background:#eaf7ee;border:1px solid #8bc79a;color:#166534}
+  .badge.bad{background:#fdecec;border:1px solid #e3a3a3;color:#a11}
+  .badge .ico{font-size:16px;line-height:1}
+  table{width:100%;border-collapse:collapse;margin:8px 0 6px;text-align:left}
+  td{padding:8px 6px;border-bottom:1px solid #e6e8f2;font-size:13px}
+  td:first-child{color:#666;width:42%}
+  td:last-child{font-weight:bold;color:var(--navy);text-align:right}
+  .total td:last-child{font-size:19px}
+  .note{font-size:10.5px;color:#777;line-height:1.5;margin-top:12px;border-top:1px solid #e6e8f2;padding-top:10px}
+  .foot{margin-top:14px;background:var(--navy);color:#dfe3f7;font-size:10px;padding:8px 10px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="card">
+  <img class="logo" src="brand-letterhead.png" alt="Asalan Medical Complex" />
+  <h1>Receipt verification</h1>
+  <div class="sub">Scan result from the hospital billing system</div>
+  <div id="out" class="status">Checking this receipt&hellip;</div>
+  <div class="foot" id="foot">Tahli Mohri Road, Ghosia Chowk Rawalpindi</div>
+</div>
+<script>
+(function () {
+  var out = document.getElementById("out");
+  var foot = document.getElementById("foot");
+  var q = new URLSearchParams(location.search);
+  var inv = q.get("inv") || "";
+  var t = q.get("t") || "";
+  if (!inv || !t) {
+    out.innerHTML = '<div class="badge bad"><span class="ico">!</span> Invalid receipt link</div><div class="note">This QR code is missing its verification code. Ask the billing office to reprint the receipt.</div>';
+    return;
+  }
+  fetch("/api/verify?inv=" + encodeURIComponent(inv) + "&t=" + encodeURIComponent(t))
+    .then(function (r) { return r.json().then(function (b) { return { ok: r.ok, body: b }; }); })
+    .then(function (res) {
+      if (!res.ok || !res.body || !res.body.ok) throw new Error((res.body && res.body.error) || "Receipt not found");
+      var b = res.body;
+      if (b.address) foot.textContent = b.hospital + " · " + b.address + (b.phone ? " · " + b.phone : "");
+      var amount = "Rs " + Number(b.total || 0).toLocaleString("en-PK");
+      out.innerHTML =
+        '<div class="badge ok"><span class="ico">&#10003;</span> Genuine hospital receipt</div>' +
+        '<table><tbody>' +
+        '<tr><td>Invoice number</td><td>' + esc(b.invoice_no) + '</td></tr>' +
+        '<tr><td>Date</td><td>' + esc(b.date || "-") + '</td></tr>' +
+        '<tr><td>Status</td><td>' + esc(b.status || "-") + '</td></tr>' +
+        '<tr class="total"><td>Amount</td><td>' + amount + '</td></tr>' +
+        '</tbody></table>' +
+        '<div class="note">This confirms that the hospital billing system issued this invoice. For your privacy, patient details are not shown. Please contact the billing office for any correction.</div>';
+    })
+    .catch(function (e) {
+      out.innerHTML = '<div class="badge bad"><span class="ico">!</span> Not a valid receipt</div>' +
+        '<div class="note">' + esc(e.message || "This receipt could not be verified.") + ' The QR code may be damaged, or the receipt was not issued by this hospital.</div>';
+    });
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+})();
+</script>
+</body>
+</html>

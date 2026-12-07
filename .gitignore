@@ -1,4 +1,31 @@
-hospital.db
-hospital.db-wal
-hospital.db-shm
+# Dependencies and tooling
 node_modules/
+.wrangler/
+
+# Secrets - never commit
+.env
+.dev.vars
+cloudflare.env
+*.pem
+*.key
+
+# Local / cloud database and client data - never commit
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+import-*.json
+*data*.json
+*.xlsx
+*.xls
+*.csv
+
+# Client documents, photos and build exports
+docs/
+dist/
+*.pdf
+
+# OS / editor
+.DS_Store
+Thumbs.db
