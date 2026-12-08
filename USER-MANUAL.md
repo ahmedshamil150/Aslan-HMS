@@ -45,11 +45,13 @@ important current numbers.
 **New patient**
 1. Click **+ Register Patient**.
 2. Enter the **full name** (only this is required). Age, gender, phone, CNIC and history are optional but useful.
-3. Click **Save**. The system gives an MRN (file number), for example `AMC-0007`.
+3. **Relation** — choose how the patient is related to the person named next to it: **Son of, Daughter of, Wife of, Husband of, Father of, Mother of, Guardian of**. Type their name in the **Relation name** box (for example *Wife of — Muhammad Aslam*).
+4. **Address** — optional home / postal address.
+5. Click **Save**. The system gives an MRN (file number), for example `AMC-0007`.
 
 **Find a patient** — type name, MRN, **CNIC** or phone in the search box.
 
-The patient’s **CNIC** is shown in the patient list, the history window, and is filled automatically into documents that ask for it (admission record, consent forms).
+The patient’s **CNIC**, **relation** and **address** are shown in the patient list and the history window, and are filled automatically into documents where they belong. Only the name is compulsory; leave any other field blank if you do not have it.
 
 **Buttons**
 - **History** — past visits, records, hospital stays and bills.
@@ -199,6 +201,14 @@ Some patients come only for a small service, such as a **tetanus injection**, an
 
 Staff records are managed on the **Staff** page (Admin). You can also add staff from **Salaries → + Add staff**. Set the monthly salary there; names added during billing start with salary 0 and can be completed later. The performer’s name is printed on the receipt as “By …”.
 
+**Managing services and prices (Admin)**
+
+The **Quick service** list is yours to control. On **Billing**, click **Manage services** (Admin only):
+- **+ Add service** — type the name and the price, then save. It appears in the Quick service list straight away.
+- **Edit** — change a service name or its price at any time. New bills use the new price; old bills keep their original amounts.
+- **Delete** — remove a service you no longer offer.
+- The default list (Tetanus Injection, Dressing, BP check, etc.) can be edited or replaced as you like. You can still type a one-off price on a bill without saving a service.
+
 ---
 
 ## 9. Documents (print forms and letters)
@@ -261,6 +271,19 @@ Use **+ Manual entry** only for things that are not a bill, expense or salary.
 
 Rent, electricity, supplies, etc. Saving an expense also writes a “Paid” line in the cash book.
 
+**Expense heads (categories)**
+
+An **expense head** is the category an expense is filed under (for example *Utility*, *Maintenance*, *Supplies*, *Pharmacy Procurement*, *Doctor Commission Payouts*, *Salaries*, *Other*). The system starts with sensible defaults.
+
+- Click **Manage heads** on the Expenses page (Admin) to **+ Add head**, **Edit** (rename) or **Delete** a head.
+- When you save an expense, choose its **head** from the dropdown; the amount and date are required.
+- You can still type notes for the specific bill (for example “K-Electric November”).
+- A head that is already used by an expense cannot be deleted until those expenses are changed or removed, so history stays accurate.
+
+**Filtering expenses**
+
+Use the **From / To** date boxes and the **head** filter at the top to see only the expenses you need. The page shows the total for the filtered list and a total for each head.
+
 ---
 
 ## 12. Salaries (admin)
@@ -297,11 +320,20 @@ Only Admin can open the Staff page. Reception and other billing users can still 
 
 ## 13. Reports (admin)
 
-Pick a month. You see:
-- Total income and expenses
-- Each doctor’s pay type, formula, OPD, procedures, due, paid, remaining
+The **Reports** page is the money report. Pick any date range with **From / To**, or use a one-click preset:
 
-Use this to check that commission doctors are being paid correctly.
+- **Today**, **Yesterday**, **This week**, **This month**, **Last month**
+- For a single day (the **one-day money report**), set **From** and **To** to the same date — the report then covers just that day.
+
+The report shows:
+
+- **Summary cards** — money in (cash received), money out (expenses paid), net cash for the range, bill income, pharmacy profit, discounts and taxes, plus the current **cash in hand** and any **unpaid** bills.
+- **Day-by-day table** — cash in, cash out, bill income, number of bills, expenses and net for each day in the range.
+- **Breakdowns** — by expense **head**, by bill/income **type**, by **payment method**, by **source**, and by **doctor**.
+- **Paid bills and expenses lists** for the selected range, so you can check every entry.
+- **Doctor pay panel** for the month — pay type, formula, OPD/procedures, due, paid and remaining, to confirm commission doctors are paid correctly.
+
+Use the range filters to answer questions like “how much did we collect in cash on Tuesday?” or “what did we spend on utilities this month?”
 
 ---
 

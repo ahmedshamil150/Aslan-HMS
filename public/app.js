@@ -7,7 +7,7 @@ let C = {}; // cache
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const rs = (n) => "Rs " + Number(n || 0).toLocaleString("en-PK");
-const todayStr = () => new Date().toISOString().slice(0, 10);
+const todayStr = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const thisMonth = () => todayStr().slice(0, 7);
 
 /* Brand used on every printed document and receipt. */
@@ -38,7 +38,7 @@ const TABS = [
   { id: "billing", label: "Billing" },
   { id: "documents", label: "Documents", roles: ["Admin", "Receptionist", "Doctor"] },
   { id: "cashbook", label: "Money book", roles: ["Admin"] },
-  { id: "expenses", label: "Costs", roles: ["Admin"] },
+  { id: "expenses", label: "Expenses", roles: ["Admin"] },
   { id: "payroll", label: "Pay staff", roles: ["Admin"] },
   { id: "reports", label: "Reports", roles: ["Admin"] },
   { id: "audit", label: "Users", roles: ["Admin"] },
@@ -227,7 +227,7 @@ async function viewPatients() {
   set(`
   <div class="page-head"><div><h2>Patients</h2><p>${C.patients.length} registered — each gets an automatic file number (MRN)</p></div>
     <div style="display:flex;gap:8px">
-      <input class="search" placeholder="Search name / MRN / CNIC / phone..." oninput="filterTable(this,'ptbl')"/>
+      <input class="search" placeholder="Search name / MRN / CNIC / phone / address..." oninput="filterTable(this,'ptbl')"/>
       ${USER.role !== "Doctor" ? `<button class="btn-main" style="width:auto;padding:7px 14px" onclick="patientForm()">+ New patient</button>` : ""}</div></div>
   <div class="help">A patient who stays in the hospital gets an <b>Admitted</b> tag. Use <b>Admit</b> to record entry and the <b>Admissions</b> page to record exit.</div>
   <div class="panel" style="padding:0">
@@ -236,9 +236,11 @@ async function viewPatients() {
       const stay = activeBy[p.id];
       return `<tr>
       <td><b>${esc(p.mrn)}</b></td>
-      <td><b>${esc(p.full_name)}</b>${stay ? `<div><span class="tag warn">Admitted · Day ${stay.dayNumber}</span></div>` : ""}</td>
+      <td><b>${esc(p.full_name)}</b>
+        ${p.relation_type || p.relation_name ? `<div class="muted" style="font-size:11px">${esc([p.relation_type, p.relation_name].filter(Boolean).join(" "))}</div>` : ""}
+        ${stay ? `<div><span class="tag warn">Admitted · Day ${stay.dayNumber}</span></div>` : ""}</td>
       <td class="muted">${esc(p.cnic || "-")}</td><td>${p.age || "-"} / ${esc(p.gender || "-")}</td>
-      <td>${esc(p.contact || "-")}</td><td>${esc(p.blood_group || "-")}</td>
+      <td>${esc(p.contact || "-")}${p.address ? `<div class="muted" style="font-size:11px">${esc(p.address)}</div>` : ""}</td><td>${esc(p.blood_group || "-")}</td>
       <td class="muted">${esc((p.medical_history || "-").slice(0, 40))}</td>
       <td class="row-actions">
         <button class="small info" onclick="patientHistory(${p.id})">History</button>
@@ -258,6 +260,8 @@ function patientForm(id) {
   openModal(id ? "Edit Patient - " + p.mrn : "Register New Patient", `
     <div class="form-grid">
       <div class="field full"><label>Full Name *</label><input id="f_name" value="${esc(p.full_name || "")}"/></div>
+      <div class="field"><label>Relation</label><select id="f_rel_type">${["", "Son of", "Daughter of", "Wife of", "Husband of", "Father of", "Mother of", "Guardian of"].map(r => `<option ${p.relation_type === r ? "selected" : ""}>${r}</option>`).join("")}</select></div>
+      <div class="field"><label>Relation name</label><input id="f_rel_name" value="${esc(p.relation_name || "")}" placeholder="Father / husband / guardian name"/></div>
       <div class="field"><label>Age</label><input id="f_age" type="number" value="${p.age || ""}"/></div>
       <div class="field"><label>Gender</label><select id="f_gender">${["", "Male", "Female", "Other"].map(g => `<option ${p.gender === g ? "selected" : ""}>${g}</option>`).join("")}</select></div>
       <div class="field"><label>Date of Birth</label><input id="f_dob" type="date" value="${esc(p.dob || "")}"/></div>
@@ -265,6 +269,7 @@ function patientForm(id) {
       <div class="field"><label>Contact Number</label><input id="f_contact" value="${esc(p.contact || "")}" placeholder="03XX..."/></div>
       <div class="field"><label>CNIC</label><input id="f_cnic" value="${esc(p.cnic || "")}" placeholder="optional — 12345-1234567-1"/></div>
       <div class="field"><label>Emergency Contact</label><input id="f_emg" value="${esc(p.emergency_contact || "")}"/></div>
+      <div class="field full"><label>Address</label><textarea id="f_addr" style="min-height:56px" placeholder="House / street, area, city">${esc(p.address || "")}</textarea></div>
       <div class="field full"><label>Medical History</label><textarea id="f_hist">${esc(p.medical_history || "")}</textarea></div>
     </div>`,
     [{ label: "Cancel", fn: closeModal },
@@ -273,7 +278,7 @@ function patientForm(id) {
           if (!val("f_name")) { toast("Patient name is required", true); return; }
           let cnic = "";
           if (String(val("f_cnic")).trim()) { cnic = askCnic("f_cnic"); if (!cnic) return; }
-          const body = { full_name: val("f_name"), age: val("f_age") ? Number(val("f_age")) : null, gender: val("f_gender"), dob: val("f_dob"), blood_group: val("f_blood"), contact: val("f_contact"), cnic, emergency_contact: val("f_emg"), medical_history: val("f_hist") };
+          const body = { full_name: val("f_name"), age: val("f_age") ? Number(val("f_age")) : null, gender: val("f_gender"), dob: val("f_dob"), blood_group: val("f_blood"), contact: val("f_contact"), cnic, emergency_contact: val("f_emg"), medical_history: val("f_hist"), relation_type: val("f_rel_type"), relation_name: val("f_rel_name"), address: val("f_addr") };
           await api(id ? `/patients/${id}` : "/patients", id ? "PUT" : "POST", body);
           closeModal(); toast("Saved"); viewPatients();
         } catch (e) { toast(e.message, true); }
@@ -283,7 +288,8 @@ async function patientHistory(id) {
   const h = await api(`/patients/${id}/history`);
   const p = h.patient;
   openModal(`Patient History - ${p.full_name} (${p.mrn})`, `
-    <p class="muted" style="margin-bottom:10px">Age ${p.age || "-"} | ${esc(p.gender || "-")} | Blood ${esc(p.blood_group || "-")} | Contact ${esc(p.contact || "-")}${p.cnic ? " | CNIC " + esc(p.cnic) : ""}</p>
+    <p class="muted" style="margin-bottom:10px">Age ${p.age || "-"} | ${esc(p.gender || "-")} | Blood ${esc(p.blood_group || "-")} | Contact ${esc(p.contact || "-")}${p.cnic ? " | CNIC " + esc(p.cnic) : ""}${p.relation_type || p.relation_name ? " | " + esc([p.relation_type, p.relation_name].filter(Boolean).join(" ")) : ""}</p>
+    ${p.address ? `<p class="muted" style="margin-bottom:10px"><b>Address:</b> ${esc(p.address)}</p>` : ""}
     <p style="margin-bottom:12px"><b>Medical History:</b> ${esc(p.medical_history || "None recorded")}</p>
     <div class="panel" style="margin-top:0"><h3>Visits / EHR Records</h3>
       ${h.records.map(r => `<div style="border-bottom:1px solid #ddd;padding:6px 0">
@@ -1070,6 +1076,50 @@ const SERVICE_CATALOG = [
 function serviceInvoice() {
   newInvoice(null, [{ item_type: "Service", description: "", qty: 1, unit_price: "", doctor_id: "", staff_id: "" }]);
 }
+async function manageServices() {
+  const rows = await api("/services");
+  C.services = rows;
+  openModal("Services & prices", `
+    <div class="help" style="margin-top:0">These are the quick services offered when making a bill. Set the exact price you charge.</div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <input id="sv_name" placeholder="Service name" style="flex:1"/>
+      <input id="sv_price" type="number" placeholder="Price (Rs)" style="width:120px"/>
+      <button class="small okb" onclick="saveService()">+ Add</button>
+    </div>
+    <table><thead><tr><th>Service</th><th class="right">Price</th><th></th></tr></thead><tbody>
+      ${rows.map(s => `<tr><td><b>${esc(s.name)}</b></td><td class="right">${rs(s.price)}</td>
+        <td class="row-actions">
+          <button class="small info" onclick="editService(${s.id})">Edit</button>
+          <button class="small danger" onclick="deleteService(${s.id})">Delete</button>
+        </td></tr>`).join("") || `<tr><td colspan="3" class="empty">No services yet</td></tr>`}
+    </tbody></table>
+    <p class="muted">Changing a price only affects new bills; old receipts keep the price charged at the time.</p>`,
+    [{ label: "Close", fn: closeModal }]);
+}
+async function saveService() {
+  const name = val("sv_name").trim();
+  const price = Number(val("sv_price"));
+  if (!name) { toast("Service name is required", true); return; }
+  if (!(price >= 0)) { toast("Enter a valid price", true); return; }
+  try { await api("/services", "POST", { name, price }); toast("Service added"); manageServices(); }
+  catch (e) { toast(e.message, true); }
+}
+function serviceById(id) { return (C.services || []).find(s => s.id === id) || {}; }
+async function editService(id) {
+  const s = serviceById(id);
+  const name = prompt("Service name", s.name || "");
+  if (name === null) return;
+  const price = prompt("Price (Rs)", String(s.price ?? 0));
+  if (price === null) return;
+  try { await api(`/services/${id}`, "PUT", { name: name.trim(), price: Number(price) }); toast("Service updated"); manageServices(); }
+  catch (e) { toast(e.message, true); }
+}
+async function deleteService(id) {
+  const s = serviceById(id);
+  if (!confirm(`Delete service "${s.name}"?`)) return;
+  try { await api(`/services/${id}`, "DELETE"); toast("Service deleted"); manageServices(); }
+  catch (e) { toast(e.message, true); }
+}
 function sellItem(id) {
   const it = C.pharmacy.find(x => x.id === id);
   if (!it) return;
@@ -1080,7 +1130,10 @@ async function viewBilling() {
   const unpaid = C.invoices.filter(i => i.status === "Unpaid");
   set(`
   <div class="page-head"><div><h2>Billing</h2><p>${C.invoices.length} bills · ${unpaid.length} unpaid (${rs(unpaid.reduce((s, i) => s + i.total, 0))})</p></div>
-    <button class="btn-main" style="width:auto;padding:7px 14px" onclick="newInvoice()">+ Make bill</button></div>
+    <div style="display:flex;gap:8px">
+      <button class="small info" onclick="manageServices()">Services &amp; prices</button>
+      <button class="btn-main" style="width:auto;padding:7px 14px" onclick="newInvoice()">+ Make bill</button>
+    </div></div>
   <div class="help">Make a bill, then click <b>Pay</b> after collecting money. Use <b>Receipt</b> to print.</div>
   <div class="panel" style="padding:0">
     <table><thead><tr><th>Invoice</th><th>Date</th><th>Patient</th><th class="right">Total</th><th>Method</th><th>Status</th><th>Cashier</th><th></th></tr></thead><tbody>
@@ -1100,7 +1153,7 @@ async function viewBilling() {
 }
 let INV_ITEMS = [];
 function newInvoice(patientId, presetItems, appointmentId) {
-  if (!C.patients || !C.doctors || !C.pharmacy || !C.staffList) Promise.all([api("/patients"), api("/doctors"), api("/pharmacy"), api("/staff-list")]).then(([p, d, ph, s]) => { C.patients = p; C.doctors = d; C.pharmacy = ph; C.staffList = s; newInvoice(patientId, presetItems, appointmentId); });
+  if (!C.patients || !C.doctors || !C.pharmacy || !C.staffList || !C.services) Promise.all([api("/patients"), api("/doctors"), api("/pharmacy"), api("/staff-list"), api("/services").catch(() => SERVICE_CATALOG)]).then(([p, d, ph, s, sv]) => { C.patients = p; C.doctors = d; C.pharmacy = ph; C.staffList = s; C.services = sv; newInvoice(patientId, presetItems, appointmentId); });
   else {
     _apptId = appointmentId || null;
     INV_ITEMS = presetItems ? JSON.parse(JSON.stringify(presetItems)) : [{ item_type: "Consultation", description: "", qty: 1, unit_price: "", doctor_id: "", staff_id: "", stock_item_id: "" }];
@@ -1118,7 +1171,7 @@ function renderInvoiceModal(patientId, appointmentId) {
     <div class="field" style="margin-bottom:10px"><label>Quick service (injection, dressing, BP check...)</label>
       <select onchange="addServiceItem(this)">
         <option value="">— choose a service to add —</option>
-        ${SERVICE_CATALOG.map((s, ix) => `<option value="${ix}">${esc(s.name)} — ${rs(s.price)}</option>`).join("")}
+        ${(C.services || []).map((s, ix) => `<option value="${ix}">${esc(s.name)} — ${rs(s.price)}</option>`).join("")}
       </select></div>
     <p class="muted" style="margin:-4px 0 10px">Choose who performed each service under <b>Performed by</b> — a doctor or a nurse/staff member. Missing someone? Add them right here.</p>
     <details style="margin:-4px 0 10px">
@@ -1188,7 +1241,7 @@ function addServiceItem(sel) {
   const ix = sel.value;
   sel.value = "";
   if (ix === "") return;
-  const s = SERVICE_CATALOG[Number(ix)];
+  const s = (C.services || [])[Number(ix)];
   if (!s) return;
   INV_ITEMS.push({ item_type: "Service", description: s.name, qty: 1, unit_price: s.price, doctor_id: "", staff_id: "" });
   renderInvRows();
@@ -1426,41 +1479,124 @@ function manualEntry() {
 
 /* ================= EXPENSES ================= */
 async function viewExpenses() {
-  C.expenses = await api("/expenses");
-  const cm = C.expenses.filter(e => (e.expense_date || "").startsWith(thisMonth()));
+  const from = ($("#ex_from") && $("#ex_from").value) || (thisMonth() + "-01");
+  const to = ($("#ex_to") && $("#ex_to").value) || todayStr();
+  const head = ($("#ex_head") && $("#ex_head").value) || "";
+  const [all, heads] = await Promise.all([api("/expenses"), api("/expense-heads")]);
+  C.expenses = all;
+  C.expenseHeads = heads;
+  const rows = all.filter(e => {
+    const d = String(e.expense_date || "").slice(0, 10);
+    return d >= from && d <= to && (!head || String(e.category) === head);
+  });
+  const total = rows.reduce((s, e) => s + Number(e.amount || 0), 0);
+  const byHead = {};
+  for (const e of rows) byHead[e.category] = (byHead[e.category] || 0) + Number(e.amount || 0);
+  const headList = Object.entries(byHead).sort((a, b) => b[1] - a[1]);
   set(`
-  <div class="page-head"><div><h2>Daily Expenses</h2><p>${C.expenses.length} entries · this month ${rs(cm.reduce((s, e) => s + e.amount, 0))} (deletions blocked for audit)</p></div>
-    <button class="btn-main" style="width:auto;padding:7px 14px" onclick="expenseForm()">+ Add Expense</button></div>
+  <div class="page-head"><div><h2>Expenses</h2><p>Money out, filed under a head you control</p></div>
+    <div style="display:flex;gap:8px">
+      <button class="small info" onclick="manageHeads()">Expense heads</button>
+      <button class="btn-main" style="width:auto;padding:7px 14px" onclick="expenseForm()">+ Add expense</button>
+    </div></div>
+  <div class="help">Create heads such as <b>Utility</b>, <b>Rent</b> or <b>Maintenance</b>, then add each bill under the right head. Every expense is also written to the cash book.</div>
+  <div class="panel" style="padding:10px;margin-bottom:12px">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <div class="field" style="margin:0"><label>From</label><input type="date" id="ex_from" value="${from}" onchange="viewExpenses()"/></div>
+      <div class="field" style="margin:0"><label>To</label><input type="date" id="ex_to" value="${to}" onchange="viewExpenses()"/></div>
+      <div class="field" style="margin:0"><label>Head</label><select id="ex_head" onchange="viewExpenses()"><option value="">All heads</option>${heads.map(h => `<option ${head === h.name ? "selected" : ""}>${esc(h.name)}</option>`).join("")}</select></div>
+      <div style="margin-left:auto;text-align:right"><div class="muted">Total for range</div><b style="font-size:20px;color:#c00">${rs(total)}</b></div>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px">
+      ${headList.map(([n, v]) => `<span class="tag info">${esc(n)}: ${rs(v)}</span>`).join("") || `<span class="muted">No expenses in this range</span>`}
+    </div>
+  </div>
   <div class="panel" style="padding:0">
-    <table><thead><tr><th>Date</th><th>Category</th><th>Notes</th><th>Mode</th><th>Receipt Ref</th><th class="right">Amount</th><th>Approved By</th><th></th></tr></thead><tbody>
-    ${C.expenses.map(e => `<tr>
-      <td>${esc(e.expense_date)}</td><td><span class="tag ${e.category === "Utility" ? "info" : e.category === "Pharmacy Procurement" ? "warn" : ""}">${esc(e.category)}</span></td>
+    <table><thead><tr><th>Date</th><th>Head</th><th>Details</th><th>Mode</th><th>Receipt Ref</th><th class="right">Amount</th><th>Approved By</th><th></th></tr></thead><tbody>
+    ${rows.map(e => `<tr>
+      <td>${esc(e.expense_date)}</td><td><span class="tag info">${esc(e.category)}</span></td>
       <td class="muted">${esc(e.notes || "-")}</td><td>${esc(e.payment_mode)}</td><td class="muted">${esc(e.receipt_ref || "-")}</td>
       <td class="right"><b style="color:#c00">${rs(e.amount)}</b></td><td class="muted">${esc(e.approved_name || "-")}</td>
-      <td>${delBtn(`/expenses/${e.id}`, `Delete expense "${e.category} ${rs(e.amount)}"? Its cash book entry is removed too.`)}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">No expenses</td></tr>`}
+      <td>${delBtn(`/expenses/${e.id}`, `Delete expense "${e.category} ${rs(e.amount)}"? Its cash book entry is removed too.`)}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">No expenses in this range</td></tr>`}
     </tbody></table></div>`);
 }
 function expenseForm() {
-  const cats = ["Utility", "Maintenance", "Supplies", "Pharmacy Procurement", "Doctor Commission Payouts", "Salaries", "Other"];
+  const heads = C.expenseHeads || [];
   openModal("Add Expense", `
     <div class="form-grid">
       <div class="field"><label>Date *</label><input id="f_date" type="date" value="${todayStr()}"/></div>
-      <div class="field"><label>Category *</label><select id="f_cat">${cats.map(c => `<option>${c}</option>`).join("")}</select></div>
+      <div class="field"><label>Expense head *</label><select id="f_cat">
+        ${heads.map(h => `<option value="${h.id}">${esc(h.name)}</option>`).join("") || `<option value="">— no heads yet —</option>`}
+      </select></div>
+      <div class="field full"><label>…or type a new head (optional)</label><input id="f_newhead" placeholder="e.g. Electricity bill, Rent, Cleaning"/></div>
       <div class="field"><label>Amount (Rs) *</label><input id="f_amt" type="number"/></div>
       <div class="field"><label>Payment Mode</label><select id="f_mode"><option>Cash</option><option>Card</option><option>Bank</option></select></div>
       <div class="field"><label>Receipt / Voucher Ref</label><input id="f_ref"/></div>
-      <div class="field"><label>Notes</label><input id="f_notes"/></div>
-    </div>`,
+      <div class="field"><label>Details / notes</label><input id="f_notes" placeholder="What was bought or paid for"/></div>
+    </div>
+    <p class="muted">Expense heads are reusable. Manage them on the Expenses page with <b>Expense heads</b>.</p>`,
     [{ label: "Cancel", fn: closeModal },
      { label: "Save Expense", cls: "btn-main", fn: async () => {
         try {
-          await api("/expenses", "POST", { expense_date: val("f_date"), category: val("f_cat"), amount: Number(val("f_amt")), payment_mode: val("f_mode"), receipt_ref: val("f_ref"), notes: val("f_notes") });
-          closeModal(); toast("Expense added to cash book"); viewExpenses();
+          const amt = Number(val("f_amt"));
+          if (!(amt > 0)) { toast("Enter an amount greater than zero", true); return; }
+          let headId = Number(val("f_cat")) || null;
+          let cat = (heads.find(h => h.id === headId) || {}).name || "";
+          const newHead = val("f_newhead").trim();
+          if (newHead) {
+            const h = await api("/expense-heads", "POST", { name: newHead });
+            headId = h.id;
+            cat = h.name;
+          }
+          if (!cat) { toast("Choose or create an expense head", true); return; }
+          await api("/expenses", "POST", { expense_date: val("f_date"), head_id: headId, category: cat, amount: amt, payment_mode: val("f_mode"), receipt_ref: val("f_ref"), notes: val("f_notes") });
+          closeModal(); toast("Expense added to the cash book"); viewExpenses();
         } catch (e) { toast(e.message, true); }
       } }]);
 }
+function headName(id) { return ((C.expenseHeads || []).find(h => h.id === id) || {}).name || ""; }
+async function manageHeads() {
+  const heads = await api("/expense-heads");
+  C.expenseHeads = heads;
+  openModal("Expense heads", `
+    <div class="help" style="margin-top:0">Use heads to group spending: <b>Utility</b>, <b>Rent</b>, <b>Maintenance</b>, <b>Supplies</b>…</div>
+    <div style="display:flex;gap:8px;margin-bottom:12px">
+      <input id="h_new" placeholder="New head name" style="flex:1" onkeydown="if(event.key==='Enter')saveHead()"/>
+      <button class="small okb" onclick="saveHead()">+ Add head</button>
+    </div>
+    <table><thead><tr><th>Head</th><th class="right">Expenses</th><th></th></tr></thead><tbody>
+      ${heads.map(h => `<tr><td><b>${esc(h.name)}</b></td><td class="right">${Number(h.used || 0)}</td>
+        <td class="row-actions">
+          <button class="small info" onclick="renameHead(${h.id})">Rename</button>
+          ${Number(h.used || 0) ? `<span class="muted">in use</span>` : `<button class="small danger" onclick="deleteHead(${h.id})">Delete</button>`}
+        </td></tr>`).join("") || `<tr><td colspan="3" class="empty">No heads yet</td></tr>`}
+    </tbody></table>
+    <p class="muted">A head that already has expenses cannot be deleted — rename it instead, so old reports stay correct.</p>`,
+    [{ label: "Close", fn: closeModal }]);
+}
+async function saveHead() {
+  const name = val("h_new").trim();
+  if (!name) { toast("Type a head name", true); return; }
+  try { await api("/expense-heads", "POST", { name }); toast("Head added"); manageHeads(); }
+  catch (e) { toast(e.message, true); }
+}
+async function renameHead(id) {
+  const old = headName(id);
+  const name = prompt("New name for " + old, old);
+  if (name === null) return;
+  if (!name.trim()) { toast("Name cannot be empty", true); return; }
+  try { await api(`/expense-heads/${id}`, "PUT", { name: name.trim() }); toast("Head renamed"); manageHeads(); }
+  catch (e) { toast(e.message, true); }
+}
+async function deleteHead(id) {
+  const name = headName(id);
+  if (!confirm(`Delete expense head "${name}"?`)) return;
+  try { await api(`/expense-heads/${id}`, "DELETE"); toast("Head deleted"); manageHeads(); }
+  catch (e) { toast(e.message, true); }
+}
 
 /* ================= PAYROLL ================= */
+
 async function viewPayroll() {
   const month = ($("#pr_month") && $("#pr_month").value) || thisMonth();
   const D = await api(`/payroll?month=${month}`);
@@ -1576,35 +1712,146 @@ function numberWords(num) {
 }
 
 /* ================= REPORTS ================= */
-async function viewReports() {
-  const month = ($("#rp_month") && $("#rp_month").value) || thisMonth();
-  const R = await api(`/reports/commissions?month=${month}`);
+function isoShift(iso, days) {
+  const d = new Date(iso + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function reportRange(kind) {
+  const today = todayStr();
+  let from = today, to = today;
+  if (kind === "yesterday") { from = to = isoShift(today, -1); }
+  else if (kind === "week") {
+    const d = new Date(today + "T00:00:00Z");
+    const dow = (d.getUTCDay() + 6) % 7; // Monday = 0
+    from = isoShift(today, -dow);
+    to = today;
+  } else if (kind === "month") { from = thisMonth() + "-01"; to = today; }
+  else if (kind === "lastmonth") {
+    const last = isoShift(thisMonth() + "-01", -1);
+    from = last.slice(0, 7) + "-01";
+    to = last;
+  }
+  viewReports(from, to);
+}
+async function viewReports(fromArg, toArg) {
+  const from = fromArg || ($("#rp_from") && $("#rp_from").value) || (thisMonth() + "-01");
+  const to = toArg || ($("#rp_to") && $("#rp_to").value) || todayStr();
+  const cMonth = ($("#rp_month") && $("#rp_month").value) || to.slice(0, 7);
+  const [R, Cx] = await Promise.all([
+    api(`/reports/money?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    api(`/reports/commissions?month=${encodeURIComponent(cMonth)}`).catch(() => null),
+  ]);
+  const S = R.summary;
+  const paidRows = R.invoices || [];
+  const expRows = R.expensesList || [];
+  const totalDay = R.days.reduce((a, d) => ({
+    bills: a.bills + d.bills, bill_income: a.bill_income + d.bill_income, expenses: a.expenses + d.expenses,
+    cash_in: a.cash_in + d.cash_in, cash_out: a.cash_out + d.cash_out, net: a.net + d.net,
+  }), { bills: 0, bill_income: 0, expenses: 0, cash_in: 0, cash_out: 0, net: 0 });
   set(`
-  <div class="page-head"><div><h2>Reports</h2><p>Income, expenses, and what each doctor is owed (${month})</p></div>
-    <input type="month" id="rp_month" value="${month}" onchange="viewReports()" style="width:160px"/></div>
-  <div class="help"><b>Salary only:</b> due = monthly salary (OPD stays with the hospital).<br/>
-    <b>Commission only:</b> due = (paid OPD + procedures) × %.<br/>
-    <b>Salary + Commission:</b> due = monthly salary + (paid OPD + procedures) × %.</div>
-  <div class="stats" style="margin-bottom:14px">
-    <div class="stat"><div class="lbl">Income (${month})</div><div class="num green">${rs(R.income)}</div></div>
-    <div class="stat"><div class="lbl">Expenses (${month})</div><div class="num red">${rs(R.expense)}</div></div>
-    <div class="stat"><div class="lbl">Net</div><div class="num ${R.net < 0 ? "red" : "green"}">${rs(R.net)}</div></div>
-    <div class="stat"><div class="lbl">All doctor pay due</div><div class="num">${rs(R.doctors.reduce((s, d) => s + d.payout, 0))}</div></div>
+  <div class="page-head"><div><h2>Reports</h2><p>Money in, money out and detailed breakdowns for any date range</p></div></div>
+  <div class="panel" style="padding:10px;margin-top:0">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <div class="field" style="margin:0"><label>From</label><input type="date" id="rp_from" value="${from}" onchange="viewReports()"/></div>
+      <div class="field" style="margin:0"><label>To</label><input type="date" id="rp_to" value="${to}" onchange="viewReports()"/></div>
+      <button class="small btn-main" style="width:auto;padding:7px 14px" onclick="viewReports()">Apply</button>
+      <span class="muted" style="margin-left:auto">${from === to ? "Single-day report" : "Range report"} · ${R.days.length} active day(s)</span>
+    </div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px">
+      <button class="small info" onclick="reportRange('today')">Today</button>
+      <button class="small info" onclick="reportRange('yesterday')">Yesterday</button>
+      <button class="small info" onclick="reportRange('week')">This week</button>
+      <button class="small info" onclick="reportRange('month')">This month</button>
+      <button class="small info" onclick="reportRange('lastmonth')">Last month</button>
+    </div>
   </div>
-  <div class="panel"><h3>Doctor pay (${month})</h3>
-    <table><thead><tr><th>Doctor</th><th>Pay type</th><th>How it is calculated</th><th class="right">OPD</th><th class="right">Procedures</th><th class="right">Due</th><th class="right">Paid</th><th class="right">Remaining</th></tr></thead><tbody>
-    ${R.doctors.map(d => `<tr>
-      <td><b>${esc(d.name)}</b><div class="muted">${d.bills} bills · ${d.appts} completed visits</div></td>
-      <td>${payTypeTag(d)}</td>
-      <td class="muted">${esc(d.formula)}</td>
-      <td class="right">${rs(d.opd_rev)}</td><td class="right">${rs(d.proc_rev)}</td>
-      <td class="right"><b>${rs(d.payout)}</b></td><td class="right">${rs(d.paid)}</td>
-      <td class="right" style="color:#c00">${rs(d.pending)}</td></tr>`).join("")}
+  <div class="stats" style="margin-top:14px">
+    <div class="stat"><div class="lbl">Money in (cash)</div><div class="num green">${rs(S.cash_in)}</div></div>
+    <div class="stat"><div class="lbl">Money out (cash)</div><div class="num red">${rs(S.cash_out)}</div></div>
+    <div class="stat"><div class="lbl">Net cash</div><div class="num ${S.net_cash < 0 ? "red" : "green"}">${rs(S.net_cash)}</div></div>
+    <div class="stat"><div class="lbl">Cash in hand</div><div class="num">${rs(S.cash_in_hand)}</div><div class="muted">up to ${esc(to)}</div></div>
+  </div>
+  <div class="stats" style="margin-top:10px">
+    <div class="stat"><div class="lbl">Bill income</div><div class="num">${rs(S.bill_income)}</div><div class="muted">${S.paid_count} paid bill(s)</div></div>
+    <div class="stat"><div class="lbl">Expenses recorded</div><div class="num">${rs(S.expenses)}</div><div class="muted">${S.expense_count} entry(ies)</div></div>
+    <div class="stat"><div class="lbl">Pharmacy margin</div><div class="num">${rs(S.pharmacy_margin)}</div><div class="muted">on paid bills in range</div></div>
+    <div class="stat"><div class="lbl">Unpaid bills now</div><div class="num red">${rs(S.unpaid_total)}</div><div class="muted">${S.unpaid_count} bill(s)</div></div>
+  </div>
+  <div class="panel"><h3>Day-by-day money</h3>
+    <table><thead><tr><th>Date</th><th class="right">Bills</th><th class="right">Bill income</th><th class="right">Expenses</th><th class="right">Cash in</th><th class="right">Cash out</th><th class="right">Net</th></tr></thead><tbody>
+      ${R.days.map(d => `<tr><td><b>${esc(d.date)}</b></td><td class="right">${d.bills}</td><td class="right">${rs(d.bill_income)}</td>
+        <td class="right">${rs(d.expenses)}</td><td class="right" style="color:#070">${rs(d.cash_in)}</td>
+        <td class="right" style="color:#c00">${rs(d.cash_out)}</td>
+        <td class="right"><b style="color:${d.net < 0 ? "#c00" : "#070"}">${rs(d.net)}</b></td></tr>`).join("") || `<tr><td colspan="7" class="empty">No money movement in this range</td></tr>`}
+    </tbody><tfoot><tr><th>TOTAL</th><th class="right">${totalDay.bills}</th><th class="right">${rs(totalDay.bill_income)}</th>
+      <th class="right">${rs(totalDay.expenses)}</th><th class="right">${rs(totalDay.cash_in)}</th><th class="right">${rs(totalDay.cash_out)}</th>
+      <th class="right">${rs(totalDay.net)}</th></tr></tfoot></table>
+  </div>
+  <div class="two">
+    <div class="panel" style="margin-top:14px"><h3>Expenses by head</h3>
+      <table><thead><tr><th>Head</th><th class="right">Entries</th><th class="right">Amount</th></tr></thead><tbody>
+        ${(R.heads || []).map(h => `<tr><td>${esc(h.name)}</td><td class="right">${h.n}</td><td class="right"><b>${rs(h.amount)}</b></td></tr>`).join("") || `<tr><td colspan="3" class="empty">No expenses</td></tr>`}
+      </tbody></table>
+    </div>
+    <div class="panel" style="margin-top:14px"><h3>Income by service type</h3>
+      <table><thead><tr><th>Type</th><th class="right">Qty</th><th class="right">Amount</th></tr></thead><tbody>
+        ${(R.types || []).map(t => `<tr><td>${esc(t.name)}</td><td class="right">${t.qty}</td><td class="right"><b>${rs(t.amount)}</b></td></tr>`).join("") || `<tr><td colspan="3" class="empty">No paid bills</td></tr>`}
+      </tbody></table>
+    </div>
+  </div>
+  <div class="two">
+    <div class="panel" style="margin-top:14px"><h3>Payment methods</h3>
+      <table><thead><tr><th>Method</th><th class="right">Bills</th><th class="right">Amount</th></tr></thead><tbody>
+        ${(R.modes || []).map(m => `<tr><td>${esc(m.name)}</td><td class="right">${m.n}</td><td class="right"><b>${rs(m.amount)}</b></td></tr>`).join("") || `<tr><td colspan="3" class="empty">No paid bills</td></tr>`}
+      </tbody></table>
+    </div>
+    <div class="panel" style="margin-top:14px"><h3>Cash book sources</h3>
+      <table><thead><tr><th>Source</th><th class="right">In</th><th class="right">Out</th></tr></thead><tbody>
+        ${(R.refTypes || []).map(t => `<tr><td>${esc(t.name)}</td><td class="right" style="color:#070">${rs(t.received)}</td><td class="right" style="color:#c00">${rs(t.paid)}</td></tr>`).join("") || `<tr><td colspan="3" class="empty">No cash movement</td></tr>`}
+      </tbody></table>
+    </div>
+  </div>
+  <div class="panel"><h3>Revenue by doctor (billed)</h3>
+    <table><thead><tr><th>Doctor</th><th class="right">Items</th><th class="right">Billed</th></tr></thead><tbody>
+      ${(R.doctors || []).map(d => `<tr><td>${esc(d.name)}</td><td class="right">${d.n}</td><td class="right"><b>${rs(d.amount)}</b></td></tr>`).join("") || `<tr><td colspan="3" class="empty">No doctor-linked paid items</td></tr>`}
     </tbody></table>
-  </div>`);
+  </div>
+  <div class="two">
+    <div class="panel" style="margin-top:14px"><h3>Paid bills in range (${paidRows.length})</h3>
+      <table><thead><tr><th>Date</th><th>Invoice</th><th>Patient</th><th>Method</th><th class="right">Total</th><th></th></tr></thead><tbody>
+        ${paidRows.slice(0, 100).map(i => `<tr><td>${esc(String(i.paid_on || "").slice(0, 16))}</td><td><b>${esc(i.invoice_no)}</b></td>
+          <td>${esc(i.patient_name)}<div class="muted">${esc(i.mrn)}</div></td><td>${esc(i.payment_method)}</td>
+          <td class="right"><b>${rs(i.total)}</b></td><td><button class="small info" onclick="showReceipts(${i.id})">Receipt</button></td></tr>`).join("") || `<tr><td colspan="6" class="empty">No paid bills</td></tr>`}
+      </tbody></table>${paidRows.length > 100 ? `<p class="muted">Showing first 100 of ${paidRows.length}.</p>` : ""}
+    </div>
+    <div class="panel" style="margin-top:14px"><h3>Expenses in range (${expRows.length})</h3>
+      <table><thead><tr><th>Date</th><th>Head</th><th>Details</th><th class="right">Amount</th></tr></thead><tbody>
+        ${expRows.slice(0, 100).map(e => `<tr><td>${esc(e.expense_date)}</td><td><span class="tag info">${esc(e.category)}</span></td>
+          <td class="muted">${esc(e.notes || "-")}</td><td class="right"><b>${rs(e.amount)}</b></td></tr>`).join("") || `<tr><td colspan="4" class="empty">No expenses</td></tr>`}
+      </tbody></table>${expRows.length > 100 ? `<p class="muted">Showing first 100 of ${expRows.length}.</p>` : ""}
+    </div>
+  </div>
+  <div class="panel"><h3>Unpaid bills (as of today)</h3>
+    <table><thead><tr><th>Invoice</th><th>Date</th><th>Patient</th><th class="right">Total</th><th></th></tr></thead><tbody>
+      ${(R.unpaidList || []).map(i => `<tr><td><b>${esc(i.invoice_no)}</b></td><td>${esc(String(i.created_at || "").slice(0, 10))}</td>
+        <td>${esc(i.patient_name)}<div class="muted">${esc(i.mrn)}</div></td><td class="right"><b>${rs(i.total)}</b></td>
+        <td class="row-actions"><button class="small okb" onclick="payInvoice(${i.id})">Pay</button><button class="small info" onclick="showReceipts(${i.id})">Receipt</button></td></tr>`).join("") || `<tr><td colspan="5" class="empty">All bills are paid</td></tr>`}
+    </tbody></table>
+  </div>
+  ${Cx ? `<div class="panel"><h3>Doctor pay — <input type="month" id="rp_month" value="${cMonth}" onchange="viewReports()" style="width:150px;font-size:13px;padding:2px 4px"/></h3>
+    <table><thead><tr><th>Doctor</th><th>Pay type</th><th>How it is calculated</th><th class="right">OPD</th><th class="right">Procedures</th><th class="right">Due</th><th class="right">Paid</th><th class="right">Remaining</th></tr></thead><tbody>
+      ${(Cx.doctors || []).map(d => `<tr><td><b>${esc(d.name)}</b><div class="muted">${d.bills} bills · ${d.appts} completed visits</div></td>
+        <td>${payTypeTag(d)}</td><td class="muted">${esc(d.formula)}</td><td class="right">${rs(d.opd_rev)}</td><td class="right">${rs(d.proc_rev)}</td>
+        <td class="right"><b>${rs(d.payout)}</b></td><td class="right">${rs(d.paid)}</td><td class="right" style="color:#c00">${rs(d.pending)}</td></tr>`).join("")}
+    </tbody></table>
+    <p class="muted">Salary-only: due = monthly salary. Commission: due = (OPD + procedures) × %. Salary + commission: both.</p>
+  </div>` : ""}
+  `);
 }
 
 /* ================= AUDIT & USERS ================= */
+
 async function viewAudit() {
   const [a, u, bs] = await Promise.all([
     api("/audit"),

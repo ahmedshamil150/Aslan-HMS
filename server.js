@@ -598,6 +598,51 @@ ensureColumn("admissions", "appointment_id", "INTEGER");
 /* Daily ward/bed rent, added to the bill automatically on discharge. */
 ensureColumn("admissions", "daily_rate", "REAL");
 ensureColumn("admissions", "rent_item_id", "INTEGER");
+/* Patient family relation (son of / daughter of / wife of ...) and address. */
+ensureColumn("patients", "relation_type", "TEXT");
+ensureColumn("patients", "relation_name", "TEXT");
+ensureColumn("patients", "address", "TEXT");
+/* Each expense can be filed under a configurable expense head. */
+ensureColumn("expenses", "head_id", "INTEGER");
+
+/* ================= SERVICES & EXPENSE HEADS (user configuration) =================
+   Kept separately from the core schema so existing hospital data is never touched.
+   These are configuration, not patient data: they survive "Delete all data". */
+DB().exec(`
+  CREATE TABLE IF NOT EXISTS services (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    price REAL NOT NULL DEFAULT 0,
+    category TEXT,
+    active INTEGER DEFAULT 1,
+    created_at TEXT DEFAULT (datetime('now','localtime'))
+  );
+  CREATE TABLE IF NOT EXISTS expense_heads (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    note TEXT,
+    active INTEGER DEFAULT 1,
+    created_at TEXT DEFAULT (datetime('now','localtime'))
+  );
+`);
+if (!DB().prepare("SELECT COUNT(*) c FROM services").get().c) {
+  const ins = DB().prepare("INSERT INTO services (name,price,category) VALUES (?,?,?)");
+  [
+    ["Tetanus Injection", 500, "Injection"],
+    ["Injection (IM / IV)", 300, "Injection"],
+    ["Dressing / Bandage", 500, "Dressing"],
+    ["Nebulization", 500, "Procedure"],
+    ["IV Fluids", 800, "Procedure"],
+    ["BP / Sugar Check", 100, "Check-up"],
+    ["Ear Syringing", 800, "Procedure"],
+    ["Suture / Stitch Removal", 500, "Procedure"],
+  ].forEach(([name, price, category]) => ins.run(name, price, category));
+}
+if (!DB().prepare("SELECT COUNT(*) c FROM expense_heads").get().c) {
+  const ins = DB().prepare("INSERT INTO expense_heads (name) VALUES (?)");
+  ["Utility", "Maintenance", "Supplies", "Pharmacy Procurement",
+   "Doctor Commission Payouts", "Salaries", "Other"].forEach((name) => ins.run(name));
+}
 
 /* column whitelist per table (so beforeInsert-injected fields like mrn/token are saved) */
 for (const t of ["users", "patients", "doctors", "staff", "appointments", "medical_records",
@@ -917,7 +962,8 @@ async function handle(req, res) {
       const CRUD = {
         patients: {
           resource: "patients", seq: "AMC", table: "patients",
-          cols: ["full_name", "age", "gender", "dob", "contact", "cnic", "emergency_contact", "blood_group", "medical_history", "account_status"],
+          cols: ["full_name", "age", "gender", "dob", "contact", "cnic", "emergency_contact", "blood_group", "medical_history", "account_status",
+                 "relation_type", "relation_name", "address"],
           required: ["full_name"],
           beforeInsert(b) {
             return { mrn: nextMrn(), registration_date: now(), ...b, cnic: b.cnic && String(b.cnic).trim() ? requireCnic(b.cnic, "Patient") : null };
@@ -982,9 +1028,18 @@ async function handle(req, res) {
         },
         expenses: {
           resource: "expenses", table: "expenses",
-          cols: ["expense_date", "category", "amount", "receipt_ref", "payment_mode", "notes"],
-          required: ["expense_date", "category", "amount"],
-          beforeInsert(b) { return { approved_by: user.id, ...b }; },
+          cols: ["expense_date", "category", "head_id", "amount", "receipt_ref", "payment_mode", "notes"],
+          required: ["expense_date", "amount"],
+          beforeInsert(b) {
+            const hid = b.head_id ? Number(b.head_id) : 0;
+            if (hid) {
+              const h = DB().prepare("SELECT name FROM expense_heads WHERE id=?").get(hid);
+              if (!h) throw new Error("Expense head not found");
+              b.category = h.name;
+            }
+            if (!String(b.category || "").trim()) throw new Error("Choose an expense head");
+            return { approved_by: user.id, ...b };
+          },
           afterInsert(row, b) { L(b.expense_date, String(b.category).toUpperCase() + (b.notes ? " - " + b.notes : ""), 0, Number(b.amount), "expense", row.id, b.receipt_ref); audit(user.id, user.username, "EXPENSE", `Added ${b.category} ${b.amount}`); },
           list: `SELECT e.*, u.username approved_name FROM expenses e LEFT JOIN users u ON u.id=e.approved_by ORDER BY e.id DESC`,
         },
@@ -1095,6 +1150,105 @@ async function handle(req, res) {
           audit(user.id, user.username, "DELETE", `${key}#${id}`);
           return json(res, 200, { ok: true });
         }
+      }
+
+      /* ---------- services & prices (configurable quick-service catalogue) ---------- */
+      if (p === "/api/services" && req.method === "GET") {
+        if (!can(user, "billing", "r")) return deny();
+        return json(res, 200, DB().prepare("SELECT * FROM services WHERE active=1 ORDER BY name").all());
+      }
+      if (p === "/api/services" && req.method === "POST") {
+        if (user.role !== "Admin") return deny("Only an Admin can change services");
+        const b = await readBody(req);
+        const name = String(b.name || "").trim();
+        const price = Number(b.price);
+        if (!name) return json(res, 400, { error: "Service name is required" });
+        if (!Number.isFinite(price) || price < 0) return json(res, 400, { error: "Enter a valid price" });
+        try {
+          const r = DB().prepare("INSERT INTO services (name,price,category) VALUES (?,?,?)")
+            .run(name, price, String(b.category || "").trim());
+          audit(user.id, user.username, "SERVICE", `Added ${name} Rs ${price}`);
+          return json(res, 201, { id: Number(r.lastInsertRowid), name, price, category: b.category || "" });
+        } catch (e) {
+          const msg = String((e && e.message) || "");
+          return json(res, 400, { error: /unique/i.test(msg) ? "This service already exists" : "Could not add the service" });
+        }
+      }
+      m = p.match(/^\/api\/services\/(\d+)$/);
+      if (m && (req.method === "PUT" || req.method === "DELETE")) {
+        if (user.role !== "Admin") return deny("Only an Admin can change services");
+        const id = Number(m[1]);
+        const svc = DB().prepare("SELECT * FROM services WHERE id=?").get(id);
+        if (!svc) return json(res, 404, { error: "Service not found" });
+        if (req.method === "DELETE") {
+          DB().prepare("DELETE FROM services WHERE id=?").run(id);
+          audit(user.id, user.username, "SERVICE", `Deleted ${svc.name}`);
+          return json(res, 200, { ok: true });
+        }
+        const b = await readBody(req);
+        const name = b.name === undefined ? svc.name : String(b.name || "").trim();
+        const price = b.price === undefined ? svc.price : Number(b.price);
+        if (!name) return json(res, 400, { error: "Service name is required" });
+        if (!Number.isFinite(price) || price < 0) return json(res, 400, { error: "Enter a valid price" });
+        try {
+          DB().prepare("UPDATE services SET name=?, price=? WHERE id=?").run(name, price, id);
+        } catch (_) {
+          return json(res, 400, { error: "Another service already uses this name" });
+        }
+        audit(user.id, user.username, "SERVICE", `Updated ${name} Rs ${price}`);
+        return json(res, 200, { ok: true });
+      }
+
+      /* ---------- expense heads (rent, utility, maintenance ...) ---------- */
+      if (p === "/api/expense-heads" && req.method === "GET") {
+        if (!can(user, "expenses", "r")) return deny();
+        const rows = DB().prepare(`SELECT h.*,
+            (SELECT COUNT(*) FROM expenses e
+              WHERE e.head_id=h.id OR (e.head_id IS NULL AND e.category=h.name)) used
+          FROM expense_heads h ORDER BY h.name`).all();
+        return json(res, 200, rows);
+      }
+      if (p === "/api/expense-heads" && req.method === "POST") {
+        if (user.role !== "Admin") return deny("Only an Admin can change expense heads");
+        const b = await readBody(req);
+        const name = String(b.name || "").trim();
+        if (!name) return json(res, 400, { error: "Head name is required" });
+        try {
+          const r = DB().prepare("INSERT INTO expense_heads (name,note) VALUES (?,?)")
+            .run(name, String(b.note || "").trim());
+          audit(user.id, user.username, "EXPENSE-HEAD", `Added ${name}`);
+          return json(res, 201, { id: Number(r.lastInsertRowid), name, note: b.note || "", used: 0 });
+        } catch (e) {
+          const msg = String((e && e.message) || "");
+          return json(res, 400, { error: /unique/i.test(msg) ? "This expense head already exists" : "Could not add the head" });
+        }
+      }
+      m = p.match(/^\/api\/expense-heads\/(\d+)$/);
+      if (m && (req.method === "PUT" || req.method === "DELETE")) {
+        if (user.role !== "Admin") return deny("Only an Admin can change expense heads");
+        const id = Number(m[1]);
+        const head = DB().prepare("SELECT * FROM expense_heads WHERE id=?").get(id);
+        if (!head) return json(res, 404, { error: "Expense head not found" });
+        if (req.method === "DELETE") {
+          const used = DB().prepare("SELECT COUNT(*) c FROM expenses WHERE head_id=? OR (head_id IS NULL AND category=?)").get(id, head.name).c;
+          if (used) return json(res, 400, { error: `${used} expense(s) use this head. Rename it instead, or delete those expenses first.` });
+          DB().prepare("DELETE FROM expense_heads WHERE id=?").run(id);
+          audit(user.id, user.username, "EXPENSE-HEAD", `Deleted ${head.name}`);
+          return json(res, 200, { ok: true });
+        }
+        const b = await readBody(req);
+        const name = b.name === undefined ? head.name : String(b.name || "").trim();
+        if (!name) return json(res, 400, { error: "Head name is required" });
+        try {
+          DB().prepare("UPDATE expense_heads SET name=?, note=? WHERE id=?")
+            .run(name, b.note === undefined ? head.note : String(b.note || ""), id);
+          DB().prepare("UPDATE expenses SET category=? WHERE head_id=? OR (head_id IS NULL AND category=?)")
+            .run(name, id, head.name);
+        } catch (_) {
+          return json(res, 400, { error: "Another expense head already uses this name" });
+        }
+        audit(user.id, user.username, "EXPENSE-HEAD", `Renamed ${head.name} to ${name}`);
+        return json(res, 200, { ok: true });
       }
 
       /* ---------- admissions (patient entry / exit, in-patient stays) ---------- */
@@ -1514,6 +1668,108 @@ async function handle(req, res) {
           employment_type: payType, formula,
           month, basic, commission, overtime: ot, deductions: ded, paid,
           net: basic + commission + ot - ded, joining_date: emp.joining_date || "-",
+        });
+      }
+
+      /* ---------- detailed money report (any date range, including one day) ---------- */
+      if (p === "/api/reports/money" && req.method === "GET") {
+        if (!can(user, "reports", "r")) return deny();
+        const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ""));
+        const today = now();
+        const from = String(q.get("from") || today).slice(0, 10);
+        const to = String(q.get("to") || from).slice(0, 10);
+        if (!isDate(from) || !isDate(to)) return json(res, 400, { error: "Use dates in YYYY-MM-DD format" });
+        if (to < from) return json(res, 400, { error: "The end date cannot be before the start date" });
+
+        const paid = DB().prepare(`SELECT i.id, i.invoice_no, i.total, i.discount, i.tax, i.payment_method,
+              COALESCE(i.paid_at, i.created_at) paid_on, p.full_name patient_name, p.mrn
+            FROM invoices i JOIN patients p ON p.id=i.patient_id
+            WHERE i.status='Paid' AND substr(COALESCE(i.paid_at,i.created_at),1,10) BETWEEN ? AND ?
+            ORDER BY COALESCE(i.paid_at,i.created_at) DESC, i.id DESC`).all(from, to);
+        const billIncome = paid.reduce((s, i) => s + Number(i.total || 0), 0);
+        const discounts = paid.reduce((s, i) => s + Number(i.discount || 0), 0);
+        const taxes = paid.reduce((s, i) => s + Number(i.tax || 0), 0);
+
+        const expenseRows = DB().prepare(`SELECT e.*, u.username approved_name
+            FROM expenses e LEFT JOIN users u ON u.id=e.approved_by
+            WHERE e.expense_date BETWEEN ? AND ? ORDER BY e.expense_date DESC, e.id DESC`).all(from, to);
+        const expenseTotal = expenseRows.reduce((s, e) => s + Number(e.amount || 0), 0);
+
+        const lr = ledgerRows(from, to);
+        const cashIn = lr.entries.reduce((s, e) => s + Number(e.received || 0), 0);
+        const cashOut = lr.entries.reduce((s, e) => s + Number(e.paid || 0), 0);
+        const refTypes = {};
+        for (const e of lr.entries) {
+          const k = e.ref_type || "manual";
+          if (!refTypes[k]) refTypes[k] = { name: k, received: 0, paid: 0, count: 0 };
+          refTypes[k].received += Number(e.received || 0);
+          refTypes[k].paid += Number(e.paid || 0);
+          refTypes[k].count++;
+        }
+
+        const heads = DB().prepare(`SELECT COALESCE(category,'Other') name, COUNT(*) n, COALESCE(SUM(amount),0) amount
+            FROM expenses WHERE expense_date BETWEEN ? AND ?
+            GROUP BY COALESCE(category,'Other') ORDER BY amount DESC`).all(from, to);
+        const types = DB().prepare(`SELECT ii.item_type name, COUNT(*) n, COALESCE(SUM(ii.qty),0) qty,
+              COALESCE(SUM(ii.qty*ii.unit_price),0) amount
+            FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id
+            WHERE i.status='Paid' AND substr(COALESCE(i.paid_at,i.created_at),1,10) BETWEEN ? AND ?
+            GROUP BY ii.item_type ORDER BY amount DESC`).all(from, to);
+        const modes = DB().prepare(`SELECT COALESCE(payment_method,'Cash') name, COUNT(*) n, COALESCE(SUM(total),0) amount
+            FROM invoices WHERE status='Paid' AND substr(COALESCE(paid_at,created_at),1,10) BETWEEN ? AND ?
+            GROUP BY COALESCE(payment_method,'Cash') ORDER BY amount DESC`).all(from, to);
+        const doctors = DB().prepare(`SELECT COALESCE(d.full_name,'Unassigned') name, COUNT(*) n,
+              COALESCE(SUM(ii.qty*ii.unit_price),0) amount
+            FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id LEFT JOIN doctors d ON d.id=ii.doctor_id
+            WHERE i.status='Paid' AND ii.doctor_id IS NOT NULL
+              AND substr(COALESCE(i.paid_at,i.created_at),1,10) BETWEEN ? AND ?
+            GROUP BY ii.doctor_id ORDER BY amount DESC`).all(from, to);
+        const margin = DB().prepare(`SELECT COALESCE(SUM(ii.qty*(ii.unit_price-COALESCE(ii.cost_price,0))),0) m
+            FROM invoice_items ii JOIN invoices i ON i.id=ii.invoice_id
+            WHERE i.status='Paid' AND ii.item_type='Pharmacy'
+              AND substr(COALESCE(i.paid_at,i.created_at),1,10) BETWEEN ? AND ?`).get(from, to).m;
+        const unpaid = DB().prepare("SELECT COUNT(*) n, COALESCE(SUM(total),0) total FROM invoices WHERE status='Unpaid'").get();
+        const unpaidList = DB().prepare(`SELECT i.id,i.invoice_no,i.total,i.created_at,p.full_name patient_name,p.mrn
+            FROM invoices i JOIN patients p ON p.id=i.patient_id
+            WHERE i.status='Unpaid' ORDER BY i.id DESC LIMIT 200`).all();
+
+        const dayMap = {};
+        const day = (k) => {
+          if (!dayMap[k]) dayMap[k] = { date: k, cash_in: 0, cash_out: 0, bill_income: 0, bills: 0, expenses: 0, net: 0 };
+          return dayMap[k];
+        };
+        for (const e of lr.entries) {
+          const d = day(String(e.entry_date || "").slice(0, 10));
+          d.cash_in += Number(e.received || 0);
+          d.cash_out += Number(e.paid || 0);
+        }
+        for (const i of paid) {
+          const d = day(String(i.paid_on || "").slice(0, 10));
+          d.bill_income += Number(i.total || 0);
+          d.bills++;
+        }
+        for (const e of expenseRows) {
+          const d = day(String(e.expense_date || "").slice(0, 10));
+          d.expenses += Number(e.amount || 0);
+        }
+        const days = Object.values(dayMap).filter((d) => d.date).sort((a, b) => (a.date < b.date ? 1 : -1));
+        for (const d of days) d.net = d.cash_in - d.cash_out;
+
+        return json(res, 200, {
+          from, to,
+          summary: {
+            bill_income: billIncome, cash_in: cashIn, cash_out: cashOut, net_cash: cashIn - cashOut,
+            expenses: expenseTotal, discounts, taxes,
+            pharmacy_margin: Number(margin || 0),
+            cash_in_hand: lr.closing,
+            paid_count: paid.length, expense_count: expenseRows.length,
+            unpaid_total: Number(unpaid.total || 0), unpaid_count: Number(unpaid.n || 0),
+          },
+          days, heads, types, modes, doctors,
+          refTypes: Object.values(refTypes).sort((a, b) => (b.received + b.paid) - (a.received + a.paid)),
+          invoices: paid.slice(0, 300),
+          expensesList: expenseRows.slice(0, 300),
+          unpaidList,
         });
       }
 
