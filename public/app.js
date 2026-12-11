@@ -342,7 +342,8 @@ async function viewDoctors() {
       <td>${payTypeTag(d)}</td>
       <td>${rs(d.opd_fee)}</td><td class="muted">${esc(d.consultation_hours || "-")}</td>
       ${rep ? `<td class="right">${rs((r.opd_rev || 0) + (r.proc_rev || 0))}</td><td class="right"><b>${rs(r.pending || 0)}</b></td>` : ""}
-      <td class="row-actions">${USER.role === "Admin" ? `<button class="small info" onclick="doctorForm(${d.id})">Edit</button>
+      <td class="row-actions">${USER.role === "Admin" ? `<button class="small info" onclick="personHistory('Doctor',${d.id})">Payment history</button>
+        <button class="small info" onclick="doctorForm(${d.id})">Edit</button>
         ${delBtn(`/doctors/${d.id}`, `Delete ${d.full_name}? Only possible if they have no appointments or medical records.`)}` : ""}</td></tr>`;
     }).join("")}
     </tbody></table></div>`);
@@ -423,6 +424,7 @@ async function viewStaff() {
       <td class="right">${rs(s.basic_salary)}</td>
       <td>${esc(s.joining_date || "-")}</td>
       <td class="row-actions">
+        <button class="small info" onclick="personHistory('Staff',${s.id})">Payment history</button>
         <button class="small info" onclick="staffForm(${s.id})">Edit</button>
         ${delBtn(`/staff/${s.id}`, `Delete ${s.full_name}? Their salary payment records are removed too.`)}
       </td></tr>`).join("") || `<tr><td colspan="6" class="empty">No staff yet — click + New staff</td></tr>`}
@@ -1630,6 +1632,7 @@ async function viewPayroll() {
       <td><span class="tag ${r.status === "Paid" ? "ok" : r.status === "Partial" ? "warn" : "bad"}">${esc(r.status || "Pending")}</span></td>
       <td class="row-actions">
         <button class="small okb" onclick="paySalary('${r.etype}',${r.id},${due},'${esc(r.name).replace(/'/g, "\\'")}')">Pay</button>
+        <button class="small info" onclick="personHistory('${r.etype}',${r.id})">History</button>
         <button class="small info" onclick="showSlip('${r.etype}',${r.id},'${esc(r.name).replace(/'/g, "\\'")}')">Payslip</button>
         ${r.etype === "Staff" ? `<button class="small info" onclick="staffForm(${r.id})">Edit</button>` : ""}
         ${r.paid_amount ? `<button class="small danger" onclick="delPayroll('${r.etype}',${r.id},'${esc(r.name).replace(/'/g, "\\'")}')">Undo pay</button>` : ""}</td></tr>`;
@@ -1692,6 +1695,69 @@ async function showSlip(a, b, c) {
   </div>`,
     [{ label: "Print Payslip", cls: "btn-main", fn: () => window.print() },
      { label: "Close", fn: closeModal }]);
+}
+/* Full salary/commission payment history for one doctor or staff member. */
+async function personHistory(type, id) {
+  try {
+    const H = await api(`/payroll/history?type=${encodeURIComponent(type)}&id=${encodeURIComponent(id)}`);
+    const e = H.employee, s = H.summary;
+    const payTag = type === "Doctor"
+      ? `<span class="tag ${payTypeOf(e.employment_type) === "SALARIED" ? "info" : payTypeOf(e.employment_type) === "COMMISSION" ? "warn" : "ok"}">${payTypeLabel(e.employment_type)}</span>`
+      : `<span class="tag info">Salary</span>`;
+    const payLine = type === "Doctor"
+      ? (e.employment_type === "SALARIED" ? `Monthly salary ${rs(e.salary)}`
+        : e.employment_type === "COMMISSION" ? `Commission ${e.commission_percentage}% of paid OPD/procedures`
+        : `Salary ${rs(e.salary)} + ${e.commission_percentage}% commission`)
+        + (e.opd_fee != null ? ` · OPD fee ${rs(e.opd_fee)}` : "")
+      : `Monthly salary ${rs(e.salary)}`;
+    const monthsHtml = H.months.length ? H.months.map(m => `
+      <tr>
+        <td><b>${esc(m.month)}</b>${m.payments.length ? `<div class="muted">${m.payments.length} payment${m.payments.length > 1 ? "s" : ""}</div>` : ""}</td>
+        <td class="right">${rs(m.due)}</td>
+        <td class="right">${rs(m.overtime)}</td>
+        <td class="right">${rs(m.deductions)}</td>
+        <td class="right" style="color:#070">${rs(m.paid)}</td>
+        <td class="right" style="color:#c00">${rs(m.remaining)}</td>
+        <td><span class="tag ${m.status === "Paid" ? "ok" : m.status === "Partial" ? "warn" : "bad"}">${esc(m.status)}</span></td>
+        <td class="muted">${esc(m.payment_date || "-")}</td>
+      </tr>`).join("") : `<tr><td colspan="8" class="empty">No salary payments recorded yet</td></tr>`;
+    const txnHtml = H.payments.length ? H.payments.map(t => `
+      <tr>
+        <td>${esc(t.date || "-")}</td>
+        <td>${esc(t.month || "-")}</td>
+        <td class="right" style="color:#070"><b>${rs(t.amount)}</b></td>
+        <td class="muted">${esc(t.particulars || "")}</td>
+      </tr>`).join("") : `<tr><td colspan="4" class="empty">No individual payments yet</td></tr>`;
+    openModal(`Payment history — ${e.name}`, `
+    <div class="print-area">
+      <div class="help" style="margin-bottom:12px">
+        <b>${esc(e.name)}</b> · ${esc(e.designation)} ${payTag}<br/>
+        ${e.cnic ? `CNIC: ${esc(e.cnic)} · ` : ""}${e.joining_date ? `Joined: ${esc(e.joining_date)} · ` : ""}${payLine}
+        ${e.consultation_hours ? `<br/>Hours: ${esc(e.consultation_hours)}` : ""}
+      </div>
+      <div class="stats" style="margin-bottom:14px">
+        <div class="stat"><div class="lbl">Total paid (all time)</div><div class="num green">${rs(s.total_paid)}</div></div>
+        <div class="stat"><div class="lbl">Outstanding</div><div class="num red">${rs(s.total_remaining)}</div></div>
+        <div class="stat"><div class="lbl">Payments made</div><div class="num">${s.payment_count}</div></div>
+        <div class="stat"><div class="lbl">Last paid</div><div class="num" style="font-size:15px">${esc(s.last_payment || "-")}</div></div>
+      </div>
+      <p class="muted" style="margin-bottom:10px">This month (${esc(s.current_month)}): due <b>${rs(s.current_due)}</b>, paid ${rs(s.current_paid)}, remaining ${rs(Math.max(0, s.current_due - s.current_paid))}.</p>
+      <h4 style="margin:10px 0 6px">Month-by-month salary</h4>
+      <div class="panel" style="padding:0;margin-bottom:16px">
+        <table><thead><tr><th>Month</th><th class="right">Due</th><th class="right">Extra</th><th class="right">Deductions</th><th class="right">Paid</th><th class="right">Remaining</th><th>Status</th><th>Last paid on</th></tr></thead>
+        <tbody>${monthsHtml}</tbody></table>
+      </div>
+      <h4 style="margin:10px 0 6px">Every individual payment</h4>
+      <div class="panel" style="padding:0">
+        <table><thead><tr><th>Date</th><th>For month</th><th class="right">Amount</th><th>Particulars</th></tr></thead>
+        <tbody>${txnHtml}</tbody></table>
+      </div>
+    </div>`,
+      [{ label: "Print", cls: "btn-main", fn: () => window.print() },
+       { label: "Close", fn: closeModal }]);
+    const modal = document.querySelector(".modal");
+    if (modal) modal.classList.add("wide");
+  } catch (err) { toast(err.message, true); }
 }
 function numberWords(num) {
   num = Math.round(Number(num) || 0);

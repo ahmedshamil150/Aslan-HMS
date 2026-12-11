@@ -303,6 +303,16 @@ To pay:
 
 **Payslip** prints salary, commission, extra and deductions.
 
+**Payment history (every detail)**
+
+Click **History** on a salary row — or **Payment history** next to a doctor on the **Doctors** page, or next to a staff member on the **Staff** page — to open that person's full pay record:
+
+- their pay type, salary / commission %, CNIC, joining date, OPD fee and this month's due and paid;
+- a **month-by-month** table showing due, extra, deductions, paid, remaining, status and the last date paid;
+- **every individual payment** ever recorded, with the date, the month it was for, the amount and the description.
+
+This is the place to check exactly how much someone was paid, when, and for which month. Click **Print** to keep a copy.
+
 **+ Add staff** is for nurses, assistants, sweepers and similar (not doctors). Doctors are added on the Doctors page.
 
 ### Staff page (admin)

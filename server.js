@@ -1670,6 +1670,93 @@ async function handle(req, res) {
           net: basic + commission + ot - ded, joining_date: emp.joining_date || "-",
         });
       }
+      /* Full payment history for one doctor or staff member: every monthly row
+         plus every individual payment transaction recorded in the ledger. */
+      if (p === "/api/payroll/history" && req.method === "GET") {
+        if (!can(user, "payroll", "r")) return deny();
+        const type = q.get("type"), id = Number(q.get("id"));
+        if (!["Doctor", "Staff"].includes(type) || !Number.isInteger(id) || id < 1) {
+          return json(res, 400, { error: "Valid employee is required" });
+        }
+        const isDoc = type === "Doctor";
+        const emp = isDoc
+          ? DB().prepare("SELECT * FROM doctors WHERE id=?").get(id)
+          : DB().prepare("SELECT * FROM staff WHERE id=?").get(id);
+        if (!emp) return json(res, 404, { error: "Employee not found" });
+
+        const monthRows = DB().prepare(
+          `SELECT month, basic, overtime, deductions, paid_amount, payment_date, status
+             FROM payroll WHERE employee_type=? AND employee_id=? ORDER BY month DESC`
+        ).all(type, id);
+        const currentRow = monthRows.find((m) => m.month === monthOf()) || null;
+        const comp = isDoc ? doctorCompensation(emp, monthOf(), currentRow) : null;
+
+        const employee = {
+          type, id, name: emp.full_name,
+          designation: isDoc ? (emp.specialization || "Doctor") : (emp.designation || "Staff"),
+          cnic: emp.cnic || "", joining_date: emp.joining_date || "",
+          license_no: emp.license_no || "", opd_fee: emp.opd_fee ?? null,
+          consultation_hours: emp.consultation_hours || "",
+          employment_type: isDoc ? comp.type : "STAFF",
+          salary: isDoc ? Number(emp.base_monthly_salary || 0) : Number(emp.basic_salary || 0),
+          commission_percentage: isDoc ? Number(emp.commission_percentage || 0) : 0,
+        };
+
+        const prefix = `${type}#${id} `;
+        const payments = DB().prepare(
+          `SELECT id, entry_date, particulars, paid, notes
+             FROM ledger WHERE ref_type='payroll' AND notes LIKE ?
+             ORDER BY entry_date DESC, id DESC`
+        ).all(prefix + "%").map((t) => ({
+          id: t.id, date: t.entry_date, amount: Number(t.paid || 0),
+          month: String(t.notes || "").slice(prefix.length),
+          particulars: t.particulars || "",
+        }));
+
+        const byMonth = new Map();
+        for (const m of monthRows) byMonth.set(m.month, { ...m });
+        for (const t of payments) {
+          if (!byMonth.has(t.month)) {
+            byMonth.set(t.month, {
+              month: t.month, basic: 0, overtime: 0, deductions: 0,
+              paid_amount: 0, payment_date: null, status: "Pending",
+            });
+          }
+          const rec = byMonth.get(t.month);
+          (rec.payments = rec.payments || []).push(t);
+        }
+        const months = [...byMonth.values()].map((m) => {
+          const due = Number(m.basic || 0), paid = Number(m.paid_amount || 0);
+          const pays = (m.payments || []).slice()
+            .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));
+          return {
+            month: m.month, due, overtime: Number(m.overtime || 0),
+            deductions: Number(m.deductions || 0), paid,
+            remaining: Math.max(0, due - paid),
+            status: m.status || (paid > 0 ? "Partial" : "Pending"),
+            payment_date: m.payment_date || (pays[0] && pays[0].date) || null,
+            payments: pays,
+          };
+        }).sort((a, b) => (a.month < b.month ? 1 : a.month > b.month ? -1 : 0));
+
+        const totalDue = months.reduce((s, m) => s + m.due, 0);
+        const totalPaid = months.reduce((s, m) => s + m.paid, 0);
+        const totalRemaining = months.reduce((s, m) => s + m.remaining, 0);
+        const lastPayment = payments.length
+          ? payments[0].date
+          : (months.find((m) => m.payment_date)?.payment_date || null);
+
+        return json(res, 200, {
+          employee, months, payments,
+          summary: {
+            total_due: totalDue, total_paid: totalPaid, total_remaining: totalRemaining,
+            payment_count: payments.length, last_payment: lastPayment, months_count: months.length,
+            current_month: monthOf(),
+            current_due: isDoc ? comp.due : Number(emp.basic_salary || 0) + Number(currentRow?.overtime || 0) - Number(currentRow?.deductions || 0),
+            current_paid: Number(currentRow?.paid_amount || 0),
+          },
+        });
+      }
 
       /* ---------- detailed money report (any date range, including one day) ---------- */
       if (p === "/api/reports/money" && req.method === "GET") {
