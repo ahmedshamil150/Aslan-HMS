@@ -100,7 +100,7 @@ This is now **one page** for the whole patient flow: visit, doctor's note and ho
 1. Open **Visits** and click **+ New visit**.
 2. Leave **Patient** as **+ New patient** and enter the name (required). CNIC, age, gender and phone are optional. The system creates the patient file and appointment together.
 3. Or select an existing patient from the same dropdown.
-4. Choose the doctor, date and time, then click **Save visit**. A token is given automatically.
+4. Choose the doctor. The **date and time are already filled with the current time** — you only change them if the visit is being recorded for a different time. Click **Save visit**. A token is given automatically.
 
 On the visit row:
 - **+ Note / Notes** — the doctor writes diagnosis and prescription. The note is saved **with that visit**, so it appears in the patient's history and in the notes list below.

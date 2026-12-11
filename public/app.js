@@ -8,6 +8,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const rs = (n) => "Rs " + Number(n || 0).toLocaleString("en-PK");
 const todayStr = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const nowTime = () => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
 const thisMonth = () => todayStr().slice(0, 7);
 
 /* Brand used on every printed document and receipt. */
@@ -469,7 +470,7 @@ function apptForm() {
       <div class="field full"><label>Patient *</label><select id="f_pid">${sel(C.patients, "id", "full_name")}</select></div>
       <div class="field full"><label>Doctor *</label><select id="f_did">${docOpts}</select></div>
       <div class="field"><label>Date *</label><input id="f_date" type="date" value="${todayStr()}"/></div>
-      <div class="field"><label>Time</label><input id="f_time" type="time" value="10:00"/></div>
+      <div class="field"><label>Time</label><input id="f_time" type="time" value="${nowTime()}"/></div>
       <div class="field full"><label>Reason for visit</label><input id="f_reason" placeholder="e.g. Fever, follow-up"/></div>
     </div>`,
     [{ label: "Cancel", fn: closeModal },
@@ -500,7 +501,7 @@ async function quickVisit() {
       </div>
       <div class="field full"><label>Doctor *</label><select id="q_doctor">${doctorOptions}</select></div>
       <div class="field"><label>Date *</label><input id="q_date" type="date" value="${todayStr()}"/></div>
-      <div class="field"><label>Time</label><input id="q_time" type="time" value="10:00"/></div>
+      <div class="field"><label>Time</label><input id="q_time" type="time" value="${nowTime()}"/></div>
       <div class="field full"><label>Reason for visit</label><input id="q_reason" placeholder="e.g. Fever, follow-up"/></div>
     </div>`,
     [{ label: "Cancel", fn: closeModal },
@@ -561,9 +562,13 @@ function wardRentFill() {
 }
 function canAdmWrite() { return USER.role === "Admin" || USER.role === "Receptionist"; }
 function localInputNow() {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date());
+  const o = {};
+  for (const p of parts) o[p.type] = p.value;
+  return `${o.year}-${o.month}-${o.day}T${o.hour === "24" ? "00" : o.hour}:${o.minute}`;
 }
 function dtInput(s) { return String(s || "").replace(" ", "T").slice(0, 16); }
 function fmtDate(s) {
@@ -754,7 +759,7 @@ async function admitForm(patientId, appointmentId) {
   const visit = explicit || latest;
   ADMIT_APPT_ID = visit ? visit.id : null;
   const entryValue = visit && visit.date
-    ? `${visit.date}T${visit.time || "10:00"}`
+    ? `${visit.date}T${visit.time || nowTime()}`
     : localInputNow();
   openModal("Admit patient — record entry", `
     <div class="help" style="margin-top:0">${visit ? `This admission is linked to <b>Visit #${visit.token}</b> on ${esc(visit.date)}. ` : ""}<b>Entry:</b> choose the patient and check the date/time they came in. You will record the exit later with <b>Discharge</b>.</div>

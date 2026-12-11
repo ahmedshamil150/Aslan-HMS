@@ -924,7 +924,9 @@ async function handle(req, res) {
       if (p === "/api/quick-visit" && req.method === "POST") {
         if (!can(user, "appointments", "w") || !can(user, "patients", "w")) return deny();
         const b = await readBody(req);
-        if (!b.doctor_id || !b.date) return json(res, 400, { error: "Doctor and date are required" });
+        if (!b.doctor_id) return json(res, 400, { error: "Doctor is required" });
+        const visitDate = String(b.date || now()).slice(0, 10);
+        const visitTime = b.time || localDateTime().slice(11, 16);
         const doctor = DB().prepare("SELECT * FROM doctors WHERE id=?").get(Number(b.doctor_id));
         if (!doctor) return json(res, 400, { error: "Doctor not found" });
         let patientId = Number(b.patient_id || 0);
@@ -943,11 +945,11 @@ async function handle(req, res) {
           } else if (!DB().prepare("SELECT id FROM patients WHERE id=?").get(patientId)) {
             throw new Error("Patient not found");
           }
-          const token = DB().prepare("SELECT COALESCE(MAX(token),0)+1 token FROM appointments WHERE date=?").get(b.date).token;
+          const token = DB().prepare("SELECT COALESCE(MAX(token),0)+1 token FROM appointments WHERE date=?").get(visitDate).token;
           const appointment = DB().prepare(`INSERT INTO appointments
             (patient_id,doctor_id,date,time,token,reason,opd_fee,status,created_by)
             VALUES (?,?,?,?,?,?,?,?,?)`).run(
-              patientId, doctor.id, b.date, b.time || null, token, b.reason || null,
+              patientId, doctor.id, visitDate, visitTime, token, b.reason || null,
               doctor.opd_fee || 0, "Pending", user.username);
           DB().exec("COMMIT");
           audit(user.id, user.username, "QUICK_VISIT", `Created visit for patient#${patientId}`);
@@ -990,8 +992,10 @@ async function handle(req, res) {
         appointments: {
           resource: "appointments", table: "appointments",
           cols: ["patient_id", "doctor_id", "date", "time", "reason", "opd_fee", "status"],
-          required: ["patient_id", "doctor_id", "date"],
+          required: ["patient_id", "doctor_id"],
           beforeInsert(b) {
+            if (!b.date) b.date = now();
+            if (!b.time) b.time = localDateTime().slice(11, 16);
             const token = DB().prepare("SELECT COUNT(*) c FROM appointments WHERE date=?").get(b.date).c + 1;
             if (b.opd_fee == null) {
               const df = DB().prepare("SELECT opd_fee FROM doctors WHERE id=?").get(b.doctor_id);
